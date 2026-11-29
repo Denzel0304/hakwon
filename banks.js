@@ -50,7 +50,8 @@ const Banks = {
   seed: 1,
   pick: { mode: 'manual', classId: '', sel: [] },
   pr: { name: '', date: '', copies: '' },
-  set: null,              // { duplex } — 이 기기에 저장
+  set: null,              // { duplex, akType } — 이 기기에 저장
+  _scache: null,          // 인쇄 버튼 묶음 쪽 나누기 결과 { key, ref, secs }
   LS: 'mg77_bk_settings',
   _tok: 0,
   _cache: null,
@@ -466,10 +467,11 @@ const Banks = {
      ========================================================= */
   loadSet() {
     if (this.set) return;
-    this.set = { duplex: true };
+    this.set = { duplex: true, akType: false };
     let s = null;
     try { s = JSON.parse(localStorage.getItem(this.LS) || 'null'); } catch (e) { s = null; }
     if (s && typeof s.duplex === 'boolean') this.set.duplex = s.duplex;
+    if (s && typeof s.akType === 'boolean') this.set.akType = s.akType;
   },
   saveSet() { try { localStorage.setItem(this.LS, JSON.stringify(this.set)); } catch (e) { /* 저장 못 해도 이번에는 그대로 씀 */ } },
 
@@ -566,7 +568,9 @@ const Banks = {
           <div class="pr-nm-mode" role="radiogroup" aria-label="번호 배열" style="margin-top:6px"><span class="small soft" style="min-width:34px">번호</span>
             ${radio('bk-an', 'asc', this.arr.num, '순서대로')}${radio('bk-an', 'shuffle', this.arr.num, '섞기')}</div>
           <button type="button" class="btn sm" data-bka="bp-shuffle" style="margin-top:8px">다시 섞기</button>
-          <p class="pr-hint">번호를 섞으면 같은 지문의 문항은 붙지 않게 섞어요. 모든 부가 같은 순서예요.</p></div>
+          <p class="pr-hint">번호를 섞으면 같은 지문의 문항은 붙지 않게 섞어요. 모든 부가 같은 순서예요.</p>
+          <label class="chk pr-chk" style="margin-top:8px"><input type="checkbox" data-bp-aktype ${this.set.akType ? 'checked' : ''}${this.arr.type === 'mix' ? ' disabled' : ''}>유형별 답지 (유형 사이사이에 넣기)</label>
+          <p class="pr-hint">유형별로 묶을 때만 쓸 수 있어요. 끄면 답지는 맨 뒤에 모여요. 유형이 바뀌면 늘 새 종이에서 시작해요.</p></div>
         <div class="pr-sec"><h2>글자</h2>
           <label class="pr-fld"><span>학원명</span><input type="text" data-bp-ac value="${esc(K.academy())}" placeholder="학원명을 입력하세요" maxlength="40" autocomplete="off"></label>
           <p class="pr-hint">표지+양식의 학원명과 같은 값이에요.</p>
@@ -652,7 +656,8 @@ const Banks = {
             refreshPick();
           } else if (t.matches('[name="bk-cnt"]')) {
             this.cnt.mode = t.value === 'n' ? 'n' : 'all'; $('[data-bk-n]', b).disabled = this.cnt.mode !== 'n'; upd();
-          } else if (t.matches('[name="bk-at"]')) { this.arr.type = t.value === 'mix' ? 'mix' : 'group'; upd(); }
+          } else if (t.matches('[name="bk-at"]')) { this.arr.type = t.value === 'mix' ? 'mix' : 'group'; $('[data-bp-aktype]', b).disabled = this.arr.type === 'mix'; upd(); }
+          else if (t.matches('[data-bp-aktype]')) { this.set.akType = t.checked; this.saveSet(); upd(); }
           else if (t.matches('[name="bk-an"]')) { this.arr.num = t.value === 'shuffle' ? 'shuffle' : 'asc'; upd(); }
           else if (t.matches('[data-bp-duplex]')) {
             this.set.duplex = t.checked; this.saveSet();
@@ -832,8 +837,9 @@ const Banks = {
     return pages;
   },
   // 쪽 나누기 (화면 밖에 실제 크기로 그려서 잰다) → { qs:[문제지 본문], ak:[해설지 본문], n }
-  async paginate(items, title) {
-    const key = items.map(x => x.key).join('|') + '#' + this.seed + '#' + (title || '');
+  //   start = 첫 문항 번호 (유형별로 나눠 인쇄할 때 번호를 전체로 이어 가려고 씀 · 기본 1)
+  async paginate(items, title, start = 1) {
+    const key = items.map(x => x.key).join('|') + '#' + this.seed + '#' + (title || '') + '#' + start;
     if (this._cache && this._cache.key === key) return this._cache;
     await Inserts.fontsReady();
     const host = document.createElement('div');
@@ -844,10 +850,10 @@ const Banks = {
       const one = ts.length === 1 && !title;    // 한 유형뿐이면 발문은 첫 쪽에 한 번 (삽입·순서 탭과 같음), 여러 유형이면 문항마다
       const tag = title || (one ? this.tName(ts[0]) : '변형문제');
       const dir = `<div class="in-dir"><span class="pn-tag">${esc(tag)} · ${items.length}문항</span>${one ? `<span>${esc(this.stemOf(items[0]))}</span>` : ''}</div>`;
-      const qs = this.flow(host, items.map((x, i) => this.qHtml(x, i + 1, !one)), 'in-qs', dir);
+      const qs = this.flow(host, items.map((x, i) => this.qHtml(x, i + start, !one)), 'in-qs', dir);
       let ak;
       if (items.some(x => x.kind === 'bank')) {
-        ak = this.flow(host, items.map((x, i) => this.akHtml(x, i + 1)), 'in-aks', `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답·해설 · ${items.length}문항</span></div>`);
+        ak = this.flow(host, items.map((x, i) => this.akHtml(x, i + start)), 'in-aks', `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답·해설 · ${items.length}문항</span></div>`);
       } else {
         // 삽입·순서만: 정답만 4줄 칸 (삽입·순서 탭 정답지와 같은 모양)
         ak = [];
@@ -855,7 +861,7 @@ const Banks = {
         const AKH = `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답 · ${items.length}문항</span></div>`;
         host.innerHTML = `<div class="pn-sheet in-aks">${this.headHtml('')}${AKH}<div class="in-akb"></div></div>`;
         const per = Math.max(1, Math.floor(($('.in-akb', host).clientHeight * MM) / ROW)) * NCOL;
-        const rows = items.map((x, i) => `<div class="in-akr"><span class="in-akn">${i + 1}</span><span class="in-aka">${this.LAB[this.answerOf(x) - 1]}</span><span class="in-aks">${esc(`${String(x.m.year).slice(-2)}.${x.m.month} · ${x.num}번`)}</span></div>`);
+        const rows = items.map((x, i) => `<div class="in-akr"><span class="in-akn">${i + start}</span><span class="in-aka">${this.LAB[this.answerOf(x) - 1]}</span><span class="in-aks">${esc(`${String(x.m.year).slice(-2)}.${x.m.month} · ${x.num}번`)}</span></div>`);
         for (let i = 0; i < rows.length; i += per) {
           const chunk = rows.slice(i, i + per), rpc = Math.ceil(per / NCOL), cs = [];
           for (let c = 0; c < NCOL; c++) cs.push(`<div class="in-akc">${chunk.slice(c * rpc, (c + 1) * rpc).join('')}</div>`);
@@ -876,6 +882,51 @@ const Banks = {
     if (this.set.duplex && pg.ak.length % 2) out.push(blank);
     return out;
   },
+  /* ---------- 인쇄 버튼 전용: 묶음(섹션) 나누기 (모의시험은 위 paginate·copyPages 를 그대로 씀) ----------
+     묶음 하나 = 늘 새 종이에서 시작하는 쪽 묶음 { qs:true|false, pages:[본문], cap }
+     · 섞기 또는 유형 하나 : [문제 전체] [해설 전체]                       (예전과 같음)
+     · 유형별로 묶기 + 여러 유형 + 유형별 답지 끔 : [유형1 문제] [유형2 문제] … [해설 전체]
+     · 유형별로 묶기 + 여러 유형 + 유형별 답지 켬 : [유형1 문제] [유형1 해설] [유형2 문제] [유형2 해설] …
+     문항 번호는 어느 경우나 전체로 이어지고, 해설 번호도 같은 번호를 씀 */
+  akByType() { return !!(this.set && this.set.akType) && this.arr.type === 'group'; },
+  async sections(items) {
+    const ts = [...new Set(items.map(x => x.type))];
+    const split = this.arr.type === 'group' && ts.length > 1;
+    const byType = split && this.akByType();
+    const key = items.map(x => x.key).join('|') + '#' + this.seed + '#' + (split ? (byType ? 'T' : 'E') : 'S');
+    // ref: 데이터가 바뀌면 paginate 캐시(_cache)가 비워지므로 그때 같이 다시 만든다
+    if (this._scache && this._scache.key === key && this._scache.ref && this._scache.ref === this._cache) return this._scache.secs;
+    const secs = [];
+    if (!split) {
+      const pg = await this.paginate(items);
+      secs.push({ qs: true, pages: pg.qs, cap: '문제' }, { qs: false, pages: pg.ak, cap: '해설' });
+    } else {
+      // 유형별로 묶기면 items 는 이미 유형 순서로 이어져 있음
+      const groups = ts.map(t => items.filter(x => x.type === t));
+      let start = 1;
+      for (const g of groups) {
+        const pg = await this.paginate(g, '', start);
+        const nm = this.tName(g[0].type);
+        secs.push({ qs: true, pages: pg.qs, cap: `${nm} 문제` });
+        if (byType) secs.push({ qs: false, pages: pg.ak, cap: `${nm} 해설` });
+        start += g.length;
+      }
+      if (!byType) { const pg = await this.paginate(items); secs.push({ qs: false, pages: pg.ak, cap: '해설' }); }
+    }
+    this._scache = { key, ref: this._cache, secs };
+    return secs;
+  },
+  // 한 부 = 묶음마다 (쪽들 + 양면이고 홀수 쪽이면 빈 면) → 묶음끼리·부끼리 한 종이에 붙지 않음
+  secPages(secs, nm) {
+    const blank = { html: '<div class="pn-sheet"></div>', cap: '빈 면 (양면 인쇄용)', blank: true };
+    const out = [];
+    secs.forEach(s => {
+      const cls = s.qs ? 'in-qs' : 'in-aks';
+      s.pages.forEach((b, i) => out.push({ html: `<div class="pn-sheet ${cls}">${this.headHtml(nm)}${b}</div>`, cap: `${s.cap} ${i + 1}/${s.pages.length}` }));
+      if (this.set.duplex && s.pages.length % 2) out.push(blank);
+    });
+    return out;
+  },
   // 미리보기: 한 부 (반에서 선택이면 첫 학생 이름)
   async prevBuild(b, md) {
     const tok = ++this._tok;
@@ -886,11 +937,12 @@ const Banks = {
     const items = this.items();
     if (!items.length) { pv.innerHTML = '<div class="wx-pv-empty">고른 조건에 맞는 문항이 없어요.</div>'; sm.textContent = '고른 문항: 없음'; return; }
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
-    const pg = await this.paginate(items);
+    const secs = await this.sections(items);
     if (tok !== this._tok || md.closed) return;
     const nm = this.pick.mode === 'class' ? ((this.pickStudents()[0] || {}).name || '') : this.pr.name;
-    const pages = this.copyPages(pg, nm).filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
-    sm.textContent = `고른 문항 ${items.length}개 → 문제 ${pg.qs.length}쪽 + 해설 ${pg.ak.length}쪽`;
+    const pages = this.secPages(secs, nm).filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
+    const nq = secs.reduce((n, x) => n + (x.qs ? x.pages.length : 0), 0), na = secs.reduce((n, x) => n + (x.qs ? 0 : x.pages.length), 0);
+    sm.textContent = `고른 문항 ${items.length}개 → 문제 ${nq}쪽 + 해설 ${na}쪽`;
     const K = Prints.kit, s = 0.36;
     pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부${nm ? ` (${esc(nm)})` : ''} · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-bkbig="${i}">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
@@ -921,8 +973,8 @@ const Banks = {
       if (n < 1 || n > 500) { toast('출력 부수는 1에서 500 사이로 입력하세요.'); inp.focus(); return; }
       names = Array.from({ length: n }, () => this.pr.name);
     }
-    const pg = await this.paginate(items);
-    const html = names.map(nm => this.copyPages(pg, nm).map(p => p.html).join('')).join('');
+    const secs = await this.sections(items);
+    const html = names.map(nm => this.secPages(secs, nm).map(p => p.html).join('')).join('');
     Prints.kit.printPaper(html, `변형문제_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + this.PAPER_CSS);
   },
 
