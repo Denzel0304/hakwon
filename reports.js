@@ -220,7 +220,7 @@ const Reports = {
         ${RP_AREAS.map(([k]) => `<div class="rp-area"><label>${esc(labels[k])}</label><textarea data-k="${k}" rows="4">${esc(r[k] || '')}</textarea></div>`).join('')}
         <div class="rp-acts"><button class="btn" data-rp="pv">미리보기</button><button class="btn rp-reset" data-rp="reset" title="이 학생의 이 칸들을 모두 비웁니다">초기화</button>
           <button class="btn primary" data-rp="jpg">JPG 저장</button>
-          <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)">이미지 복사</button></div></div>`;
+          <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)"><span class="rp-ck">✓ </span>이미지 복사</button></div></div>`;
     }
     h += '</div></div>';
     main.innerHTML = h;
@@ -834,8 +834,8 @@ const Reports = {
     const c = this.cpState(this.cpKey(sid, month, week));
     const full = !!(c && c.full);
     btn.classList.toggle('full', full);
-    if (n < 2) { btn.textContent = '이미지 복사'; return; }
-    btn.innerHTML = `${full ? '✓ ' : ''}이미지 복사<span class="rp-gauge">${[...Array(n).keys()].map(i => `<i class="${c && c.done.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+    if (n < 2) { btn.innerHTML = '<span class="rp-ck">✓ </span>이미지 복사'; return; }
+    btn.innerHTML = `<span class="rp-ck">✓ </span>이미지 복사<span class="rp-gauge">${[...Array(n).keys()].map(i => `<i class="${c && c.done.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
   },
   // 열린 미리보기: 복사한 장의 버튼을 연한 색으로
   updPvCopy() {
@@ -904,11 +904,13 @@ const Reports = {
 .rp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 /* 이미지 복사 게이지 (2장 이상): 장 수만큼 칸, 복사한 칸은 채움 · 다 복사하면 잠깐 가득 찬 모습 */
 .rp-cp { position: relative; overflow: hidden; }
+.rp-cp .rp-ck { visibility: hidden; }            /* ✓ 자리를 처음부터 잡아 두어 버튼 폭이 바뀌지 않게 */
+.rp-cp.full .rp-ck { visibility: visible; }
 .rp-cp .rp-gauge { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 4px; display: flex; gap: 3px; pointer-events: none; }
 .rp-cp .rp-gauge i { flex: 1; border-radius: 2px; background: var(--line-strong); transition: background .2s; }
 .rp-cp .rp-gauge i.on { background: var(--accent); }
 .rp-cp.full { background: var(--accent-soft); border-color: var(--accent); }
-.rp-pv [data-pc].is-done { background: var(--accent-soft); border-color: var(--accent); }
+.rp-pv [data-pc].is-done { background: color-mix(in srgb, var(--accent) 24%, #fff); border-color: var(--accent); color: var(--accent-ink); }
 .rp-logo-pv { min-width: 60px; min-height: 36px; display: flex; align-items: center; }
 .rp-logo-pv img { max-height: 60px; max-width: 220px; border: 1px solid var(--line); border-radius: 6px; padding: 3px; background: #fff; }
 .rp-lbls { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
