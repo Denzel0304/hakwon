@@ -417,49 +417,86 @@ const Banks = {
   async upload(fileList) {
     const m = NP.mat(this._upMat || this.matId);
     if (!m || m.type !== 'mock') { toast('먼저 위에서 문제를 올릴 모의고사를 고르세요.'); return; }
-    const banks = [], others = [], errs = [];
+    const banks = [], errs = [];
+    let ins = null, ord = null;           // 삽입·순서는 같은 종류가 여러 개면 마지막 것만 (예전처럼 차례로 올리면 마지막 것이 남던 것과 같음)
     for (const f of fileList) {
       let d = null;
       try { d = JSON.parse(await f.text()); } catch (e) { d = null; }
       if (!d) { errs.push(`${f.name}: 파일을 읽지 못했습니다 (JSON 파일이 아닙니다)`); continue; }
       if (d.format === this.FORMAT) { const er = this.check(d); if (er) errs.push(`${f.name}: ${er}`); else banks.push({ f, d }); }
-      else if (d.format === Inserts.FORMAT || d.format === Orders.FORMAT) others.push({ f, d });
+      else if (d.format === Inserts.FORMAT) { const er = Inserts.check(d); if (er) errs.push(`${f.name}: ${er}`); else ins = { f, d }; }
+      else if (d.format === Orders.FORMAT) { const er = Orders.check(d); if (er) errs.push(`${f.name}: ${er}`); else ord = { f, d }; }
       else errs.push(`${f.name}: 변형문제 파일이 아닙니다 (형식: ${d.format || '없음'})`);
     }
-    if (errs.length) await alertDlg('올릴 수 없는 파일', errs.join('\n') + (banks.length || others.length ? '\n\n나머지 파일은 이어서 올립니다.' : ''));
-    if (banks.length) await this.saveBanks(m, banks);
-    // 삽입·순서는 원래 탭의 올리기를 그대로 씀 (확인 창·저장 방식 같음)
-    for (const { f, d } of others) {
-      if (d.format === Inserts.FORMAT) { Inserts._upMat = m.id; await Inserts.upload(f); }
-      else { Orders._upMat = m.id; await Orders.upload(f); }
+    // 은행·삽입·순서를 한 확인 창으로 묶어 올린다
+    const at = new Date().toISOString();
+    const bk = this.prepBanks(m, banks, at);
+    const lines = bk.lines.slice(), skipped = errs.concat(bk.skipped);
+    let warn = bk.warn, replace = false;
+    const diff = (d) => +m.year !== +d.exam.year || +m.grade !== +d.exam.grade;
+    let inRecs = null, odRecs = null;
+    if (ins) {
+      const { d } = ins, old = Inserts.recs(m.id);
+      const nNew = d.passages.reduce((n, p) => n + p.qs.length, 0);
+      if (diff(d)) warn = true;
+      if (old.length) replace = true;
+      inRecs = d.passages.map(p => {
+        const num = String(p.num).trim();
+        return { id: Inserts.rid(m.id, num), num, updatedAt: at,
+          qs: p.qs.map(q => ({ id: String(q.id), given: q.given.trim(), answer: q.answer,
+            body: q.body.map(it => it.m ? { m: it.m } : (it.np ? { t: it.t, np: true } : { t: it.t })) })) };
+      });
+      lines.push(` · 삽입 ${d.passages.length}개 지문 ${nNew}문항` + (old.length ? ` — 있던 ${Inserts.nQs(old)}문항을 바꿈` : ''));
     }
+    if (ord) {
+      const { d } = ord, old = Orders.recs(m.id);
+      if (diff(d)) warn = true;
+      if (old.length) replace = true;
+      odRecs = d.passages.map(p => {
+        const num = String(p.num).trim(), q = p.q;
+        return { id: Orders.rid(m.id, num), num, updatedAt: at,
+          q: { intro: q.intro.trim(), A: q.A.trim(), B: q.B.trim(), C: q.C.trim(), answer: q.answer } };
+      });
+      lines.push(` · 순서 ${d.passages.length}문항` + (old.length ? ` — 있던 ${old.length}문항을 바꿈` : ''));
+    }
+    if (!lines.length) {
+      if (skipped.length) await alertDlg('올릴 수 없는 파일', skipped.join('\n'));
+      return;
+    }
+    const msg = `올릴 곳: “${NP.matName(m)}”\n\n${lines.join('\n')}`
+      + (skipped.length ? `\n\n올리지 않는 파일:\n${skipped.map(x => ' · ' + x).join('\n')}` : '')
+      + '\n\n변형문제는 이 PC에만 저장됩니다 (로그아웃하면 지워짐).'
+      + (warn ? '\n\n※ 파일과 고른 교재의 연도·학년이 다릅니다. 회차를 다시 확인하세요.' : '');
+    if (!await confirmDlg(msg, '올리기', warn || replace)) return;
+    try {
+      for (const r of bk.recs) await this.dbPut(r);
+      if (inRecs) await this.saveLocal(m.id, 'insert', inRecs);      // 있던 것은 통째로 바뀜
+      if (odRecs) await this.saveLocal(m.id, 'order', odRecs);
+    } catch (e) { alertDlg('저장하지 못했습니다', '이 PC의 저장 공간에 넣지 못했습니다. 브라우저 저장 공간을 확인해 주세요.'); return; }
+    if (inRecs) { Inserts.clearSel(m.id); Inserts.matId = m.id; }
+    if (odRecs) { Orders.clearSel(m.id); Orders.matId = m.id; }
+    const nQ = bk.recs.reduce((n, r) => n + r.items.length, 0) + (inRecs ? Inserts.nQs(inRecs) : 0) + (odRecs ? odRecs.length : 0);
+    toast(`${NP.matName(m)} · ${lines.length}개 파일 ${nQ}문항을 올렸습니다`);
     this._cache = null;
     this.matId = m.id;
     App.render();
   },
-  async saveBanks(m, banks) {
-    // 같은 종류가 여러 개면 마지막 것만
+  // 은행 파일들 → 저장할 기록 · 확인 창에 보일 줄 (같은 종류가 여러 개면 마지막 것만)
+  prepBanks(m, banks, at) {
     const by = new Map();
     banks.forEach(b => by.set(b.d.type, b));
     const recs = [], lines = [], skipped = [];
-    const at = new Date().toISOString();
-    let warn = '';
+    let warn = false;
     by.forEach(({ f, d }) => {
       const all = d.items, keep = all.filter(it => it.type !== 'insert' && it.type !== 'order');
       const nOut = all.length - keep.length;
       if (!keep.length) { skipped.push(`${f.name}: 삽입·순서만 들어 있어 올리지 않음 (삽입·순서는 삽입·순서 파일로 올림)`); return; }
-      if (+m.year !== +d.exam.year || +m.grade !== +d.exam.grade) warn = '\n\n※ 파일과 고른 교재의 연도·학년이 다릅니다. 회차를 다시 확인하세요.';
+      if (+m.year !== +d.exam.year || +m.grade !== +d.exam.grade) warn = true;
       recs.push({ key: m.id + '|' + d.type, matId: m.id, kind: d.type, title: String(d.exam.title || ''), at, items: keep.map(it => this.trim(it)) });
       const old = this.files.get(m.id + '|' + d.type);
       lines.push(` · ${this.kindName(d.type)} ${keep.length}문항` + (nOut ? ` (은행 속 삽입·순서 ${nOut}문항은 빼고 올림)` : '') + (old ? ' — 있던 것을 바꿈' : ''));
     });
-    if (skipped.length) await alertDlg('올리지 않은 파일', skipped.join('\n'));
-    if (!recs.length) return;
-    const msg = `올릴 곳: “${NP.matName(m)}”\n\n${lines.join('\n')}\n\n은행 문제는 이 PC에만 저장됩니다 (로그아웃하면 지워짐).` + warn;
-    if (!await confirmDlg(msg, '올리기', !!warn)) return;
-    try { for (const r of recs) await this.dbPut(r); }
-    catch (e) { alertDlg('저장하지 못했습니다', '이 PC의 저장 공간에 넣지 못했습니다. 브라우저 저장 공간을 확인해 주세요.'); return; }
-    toast(`${NP.matName(m)} · 은행 ${recs.length}개 파일 ${recs.reduce((n, r) => n + r.items.length, 0)}문항을 올렸습니다`);
+    return { recs, lines, skipped, warn };
   },
 
   /* =========================================================

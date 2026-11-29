@@ -36,6 +36,8 @@ const Reports = {
   week: 0,             // 주간 탭에서 고른 주차 (0 = 아직 안 고름 → 오늘이 든 주 / 1주)
   view: 'edit',        // edit(입력) | sum(월별 요약)
   _t: null,            // 자동 저장 타이머
+  _cp: null,           // 2장 이상 이미지 복사 진행 { key(학생·달·주·내용), i(다음에 복사할 장) }
+  _cpTok: 0,           // 복사 버튼 장 수 계산 순번 (늦게 끝난 옛 계산은 버림)
 
   /* ---------- 주차 ---------- */
   // 그 달의 주 목록 [{ n, from, to }] — 월요일 시작, 목요일이 이 달에 있는 주
@@ -149,6 +151,7 @@ const Reports = {
     const it = $(`#main .rp-st[data-sid="${box.dataset.sid}"]`);
     if (it) it.classList.toggle('done', RP_KEYS.some(k => vals[k].trim()));
     this.updCount();
+    this.updCopy();
   },
   updCount() {
     const el = $('#main [data-rp-cnt]');
@@ -223,6 +226,7 @@ const Reports = {
     main.innerHTML = h;
     enhanceAll(main);
     this.bind(main);
+    this.updCopy();
   },
 
   /* ---------- 월별 요약 (반별 · 월간 + 1~5주차) ---------- */
@@ -684,10 +688,28 @@ const Reports = {
 
   // 리포트 이미지들 (canvas 배열). 입력한 영역이 없으면 빈 배열. week가 있으면 주간 테스트
   async build(sid, month, week) {
+    const L = await this.layout(sid, month, week);
+    if (!L) return [];
+    const { x, T, pages } = L, { W, H } = this;
+    const total = pages.length;
+    return pages.map((items, pi) => {
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+      cx.textBaseline = 'alphabetic';
+      if (pi === 0) T.page1(this, cx, x); else T.pageN(this, cx, x);
+      items.forEach(it => { if (it.t === 'head') T.head(this, cx, it); else T.line(this, cx, it); });
+      T.footer(this, cx, x, pi, total);
+      return cv;
+    });
+  },
+  // 쪽 나누기만 (그리기 전). 입력한 영역이 없으면 null
+  async layout(sid, month, week) {
     const s = Store.get('students', sid);
     const r = this.rec(sid, month, week);
     const wk = week ? this.wkOf(month, week) : null;
-    if (!s || !this.hasText(r) || (week && !wk)) return [];
+    if (!s || !this.hasText(r) || (week && !wk)) return null;
     await this.ready();
     const cfg = this.cfg();
     const T = week ? this.TW : this.TM;
@@ -740,18 +762,7 @@ const Reports = {
       y += T.GAP;
     });
 
-    const total = pages.length;
-    return pages.map((items, pi) => {
-      const cv = document.createElement('canvas');
-      cv.width = W; cv.height = H;
-      const cx = cv.getContext('2d');
-      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
-      cx.textBaseline = 'alphabetic';
-      if (pi === 0) T.page1(this, cx, x); else T.pageN(this, cx, x);
-      items.forEach(it => { if (it.t === 'head') T.head(this, cx, it); else T.line(this, cx, it); });
-      T.footer(this, cx, x, pi, total);
-      return cv;
-    });
+    return { x, T, pages };
   },
 
   /* ---------- 저장 · 복사 · 미리보기 ---------- */
@@ -776,12 +787,38 @@ const Reports = {
     }
     toast(cvs.length > 1 ? `JPG ${cvs.length}장을 저장했습니다` : 'JPG를 저장했습니다');
   },
-  async copy(cv) {
+  async copy(cv, okMsg) {
     try {
       if (!navigator.clipboard || !window.ClipboardItem) throw new Error('no');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.blob(cv, 'image/png') })]);
-      toast('이미지를 복사했습니다. 카톡 대화창에 Ctrl+V로 붙여넣으세요');
-    } catch (_) { toast('이 브라우저에서는 이미지 복사가 안 됩니다. JPG 저장을 쓰세요'); }
+      toast(okMsg || '이미지를 복사했습니다. 카톡 대화창에 Ctrl+V로 붙여넣으세요');
+      return true;
+    } catch (_) { toast('이 브라우저에서는 이미지 복사가 안 됩니다. JPG 저장을 쓰세요'); return false; }
+  },
+  // 2장 이상 복사: 누를 때마다 다음 장 (메인 버튼 · 미리보기가 같은 진행을 씀). 내용이 바뀌면 처음부터
+  cpKey(sid, month, week) { const r = this.rec(sid, month, week) || {}; return this.rid(sid, month, week) + '|' + RP_KEYS.map(k => r[k] || '').join('\u0001'); },
+  cpNext(sid, month, week, n) { const c = this._cp; return c && c.key === this.cpKey(sid, month, week) && c.i < n ? c.i : 0; },
+  cpLabel(i, n) { return n > 1 ? `이미지 복사 ${i + 1}/${n}` : '이미지 복사'; },
+  async copyAt(sid, month, week, cvs, i) {
+    const n = cvs.length;
+    const last = i + 1 >= n;
+    const msg = n < 2 ? '' : last ? `${i + 1}/${n}장을 복사했습니다. 카톡에 붙여넣으면 모두 보낸 것입니다`
+      : `${i + 1}/${n}장을 복사했습니다. 카톡에 붙여넣은 뒤 다시 눌러 ${i + 2}장을 복사하세요`;
+    if (!await this.copy(cvs[i], msg)) return false;
+    this._cp = { key: this.cpKey(sid, month, week), i: last ? 0 : i + 1 };
+    this.updCopy();
+    return true;
+  },
+  // 메인 화면 이미지 복사 버튼: 장 수 · 다음 장 표시
+  async updCopy() {
+    const box = $('#main [data-rp-ed]'), btn = box && $('[data-rp="copy"]', box);
+    if (!btn) return;
+    const sid = box.dataset.sid, month = box.dataset.month, week = +box.dataset.week || 0;
+    const tok = ++this._cpTok;
+    const L = await this.layout(sid, month, week);
+    if (tok !== this._cpTok || !btn.isConnected) return;
+    const n = L ? L.pages.length : 0;
+    btn.textContent = this.cpLabel(this.cpNext(sid, month, week, n), n);
   },
   async saveJpg(sid, month, week) {
     const cvs = await this.getPages(sid, month, week);
@@ -791,8 +828,7 @@ const Reports = {
     const cvs = await this.getPages(sid, month, week);
     if (!cvs.length) return;
     if (cvs.length === 1) { await this.copy(cvs[0]); return; }
-    toast(`${cvs.length}장입니다. 미리보기에서 한 장씩 복사하세요`);
-    this.preview(sid, month, week, cvs);
+    await this.copyAt(sid, month, week, cvs, this.cpNext(sid, month, week, cvs.length));
   },
   async preview(sid, month, week, given) {
     const cvs = given || await this.getPages(sid, month, week);
@@ -804,11 +840,11 @@ const Reports = {
       body: `<div class="rp-pv">${cvs.map((cv, i) => `<div class="rp-pv-item">
         <img src="${cv.toDataURL('image/jpeg', 0.85)}" alt="${i + 1}쪽">
         <div class="rp-pv-bar"><span class="muted small">${i + 1} / ${cvs.length}</span><span class="grow"></span>
-          <button type="button" class="btn sm" data-pc="${i}">복사</button><button type="button" class="btn sm" data-pj="${i}">JPG 저장</button></div></div>`).join('')}</div>`,
+          <button type="button" class="btn sm" data-pc="${i}">${this.cpLabel(i, cvs.length)}</button><button type="button" class="btn sm" data-pj="${i}">JPG 저장</button></div></div>`).join('')}</div>`,
       onMount: (b) => {
         b.addEventListener('click', (e) => {
           const c = e.target.closest('[data-pc]');
-          if (c) { this.copy(cvs[+c.dataset.pc]); return; }
+          if (c) { this.copyAt(sid, month, week, cvs, +c.dataset.pc); return; }
           const j = e.target.closest('[data-pj]');
           if (j) { const i = +j.dataset.pj; this.download(cvs[i], cvs.length > 1 ? `${base}_${i + 1}` : base).then(() => toast('JPG를 저장했습니다')); }
         });
