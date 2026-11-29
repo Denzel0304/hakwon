@@ -36,7 +36,7 @@ const Reports = {
   week: 0,             // 주간 탭에서 고른 주차 (0 = 아직 안 고름 → 오늘이 든 주 / 1주)
   view: 'edit',        // edit(입력) | sum(월별 요약)
   _t: null,            // 자동 저장 타이머
-  _cp: null,           // 2장 이상 이미지 복사 진행 { key(학생·달·주·내용), i(다음에 복사할 장) }
+  _cp: null,           // 2장 이상 이미지 복사 진행 { key(학생·달·주·내용), done(복사한 장 번호 Set), full(다 채운 모습 보이는 중) }
   _cpTok: 0,           // 복사 버튼 장 수 계산 순번 (늦게 끝난 옛 계산은 버림)
 
   /* ---------- 주차 ---------- */
@@ -220,7 +220,7 @@ const Reports = {
         ${RP_AREAS.map(([k]) => `<div class="rp-area"><label>${esc(labels[k])}</label><textarea data-k="${k}" rows="4">${esc(r[k] || '')}</textarea></div>`).join('')}
         <div class="rp-acts"><button class="btn" data-rp="pv">미리보기</button><button class="btn rp-reset" data-rp="reset" title="이 학생의 이 칸들을 모두 비웁니다">초기화</button>
           <button class="btn primary" data-rp="jpg">JPG 저장</button>
-          <button class="btn" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)">이미지 복사</button></div></div>`;
+          <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)">이미지 복사</button></div></div>`;
     }
     h += '</div></div>';
     main.innerHTML = h;
@@ -795,22 +795,35 @@ const Reports = {
       return true;
     } catch (_) { toast('이 브라우저에서는 이미지 복사가 안 됩니다. JPG 저장을 쓰세요'); return false; }
   },
-  // 2장 이상 복사: 누를 때마다 다음 장 (메인 버튼 · 미리보기가 같은 진행을 씀). 내용이 바뀌면 처음부터
+  // 2장 이상 복사: 누를 때마다 아직 안 한 다음 장 (메인 버튼 · 미리보기가 같은 진행을 씀). 내용이 바뀌면 처음부터
   cpKey(sid, month, week) { const r = this.rec(sid, month, week) || {}; return this.rid(sid, month, week) + '|' + RP_KEYS.map(k => r[k] || '').join('\u0001'); },
-  cpNext(sid, month, week, n) { const c = this._cp; return c && c.key === this.cpKey(sid, month, week) && c.i < n ? c.i : 0; },
-  cpLabel(i, n) { return n > 1 ? `이미지 복사 ${i + 1}/${n}` : '이미지 복사'; },
+  cpState(key) { return this._cp && this._cp.key === key ? this._cp : null; },
+  cpNext(sid, month, week, n) {
+    const c = this.cpState(this.cpKey(sid, month, week));
+    if (!c || c.full) return 0;
+    for (let i = 0; i < n; i++) if (!c.done.has(i)) return i;
+    return 0;
+  },
   async copyAt(sid, month, week, cvs, i) {
-    const n = cvs.length;
-    const last = i + 1 >= n;
-    const msg = n < 2 ? '' : last ? `${i + 1}/${n}장을 복사했습니다. 카톡에 붙여넣으면 모두 보낸 것입니다`
-      : `${i + 1}/${n}장을 복사했습니다. 카톡에 붙여넣은 뒤 다시 눌러 ${i + 2}장을 복사하세요`;
+    const n = cvs.length, key = this.cpKey(sid, month, week);
+    let c = this.cpState(key);
+    if (!c || c.full) c = { key, done: new Set(), full: false };
+    const done = new Set(c.done); done.add(i);
+    const all = done.size >= n;
+    const nx = all ? -1 : [...Array(n).keys()].find(k => !done.has(k));
+    const msg = n < 2 ? '' : all ? `${n}장을 모두 복사했습니다`
+      : `${n}장 중 ${i + 1}장째를 복사했습니다. 카톡에 붙여넣은 뒤 다시 누르면 ${nx + 1}장째를 복사합니다`;
     if (!await this.copy(cvs[i], msg)) return false;
-    this._cp = { key: this.cpKey(sid, month, week), i: last ? 0 : i + 1 };
+    if (n < 2) return true;
+    const st = { key, done, full: all };
+    this._cp = st;
     this.updCopy();
+    if (all) setTimeout(() => { if (this._cp === st) { this._cp = null; this.updCopy(); } }, 1500);   // 가득 찬 모습을 잠깐 보여 주고 처음으로
     return true;
   },
-  // 메인 화면 이미지 복사 버튼: 장 수 · 다음 장 표시
+  // 이미지 복사 버튼 게이지: 장 수만큼 칸, 복사한 칸은 채움 (1장이면 게이지 없음)
   async updCopy() {
+    this.updPvCopy();
     const box = $('#main [data-rp-ed]'), btn = box && $('[data-rp="copy"]', box);
     if (!btn) return;
     const sid = box.dataset.sid, month = box.dataset.month, week = +box.dataset.week || 0;
@@ -818,7 +831,18 @@ const Reports = {
     const L = await this.layout(sid, month, week);
     if (tok !== this._cpTok || !btn.isConnected) return;
     const n = L ? L.pages.length : 0;
-    btn.textContent = this.cpLabel(this.cpNext(sid, month, week, n), n);
+    const c = this.cpState(this.cpKey(sid, month, week));
+    const full = !!(c && c.full);
+    btn.classList.toggle('full', full);
+    if (n < 2) { btn.textContent = '이미지 복사'; return; }
+    btn.innerHTML = `${full ? '✓ ' : ''}이미지 복사<span class="rp-gauge">${[...Array(n).keys()].map(i => `<i class="${c && c.done.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+  },
+  // 열린 미리보기: 복사한 장의 버튼을 연한 색으로
+  updPvCopy() {
+    $$('.rp-pv[data-cpkey]').forEach(pv => {
+      const c = this.cpState(pv.dataset.cpkey);
+      $$('[data-pc]', pv).forEach(b => b.classList.toggle('is-done', !!(c && c.done.has(+b.dataset.pc))));
+    });
   },
   async saveJpg(sid, month, week) {
     const cvs = await this.getPages(sid, month, week);
@@ -837,11 +861,12 @@ const Reports = {
     const base = this.fileBase(s, month, week);
     Modal.open({
       title: `${s.name} ${week ? '주간 테스트' : '리포트'} 미리보기 (${cvs.length}장)`, size: 'xl', autofocus: false,
-      body: `<div class="rp-pv">${cvs.map((cv, i) => `<div class="rp-pv-item">
+      body: `<div class="rp-pv" data-cpkey="${esc(this.cpKey(sid, month, week))}">${cvs.map((cv, i) => `<div class="rp-pv-item">
         <img src="${cv.toDataURL('image/jpeg', 0.85)}" alt="${i + 1}쪽">
         <div class="rp-pv-bar"><span class="muted small">${i + 1} / ${cvs.length}</span><span class="grow"></span>
-          <button type="button" class="btn sm" data-pc="${i}">${this.cpLabel(i, cvs.length)}</button><button type="button" class="btn sm" data-pj="${i}">JPG 저장</button></div></div>`).join('')}</div>`,
+          <button type="button" class="btn sm" data-pc="${i}">이미지 복사</button><button type="button" class="btn sm" data-pj="${i}">JPG 저장</button></div></div>`).join('')}</div>`,
       onMount: (b) => {
+        this.updPvCopy();
         b.addEventListener('click', (e) => {
           const c = e.target.closest('[data-pc]');
           if (c) { this.copyAt(sid, month, week, cvs, +c.dataset.pc); return; }
@@ -877,6 +902,13 @@ const Reports = {
 .rp-area { margin-bottom: 12px; }
 .rp-area > label { display: block; font-weight: 700; font-size: 14.5px; color: var(--ink); margin-bottom: 4px; }
 .rp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+/* 이미지 복사 게이지 (2장 이상): 장 수만큼 칸, 복사한 칸은 채움 · 다 복사하면 잠깐 가득 찬 모습 */
+.rp-cp { position: relative; overflow: hidden; }
+.rp-cp .rp-gauge { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 4px; display: flex; gap: 3px; pointer-events: none; }
+.rp-cp .rp-gauge i { flex: 1; border-radius: 2px; background: var(--line-strong); transition: background .2s; }
+.rp-cp .rp-gauge i.on { background: var(--accent); }
+.rp-cp.full { background: var(--accent-soft); border-color: var(--accent); }
+.rp-pv [data-pc].is-done { background: var(--accent-soft); border-color: var(--accent); }
 .rp-logo-pv { min-width: 60px; min-height: 36px; display: flex; align-items: center; }
 .rp-logo-pv img { max-height: 60px; max-width: 220px; border: 1px solid var(--line); border-radius: 6px; padding: 3px; background: #fff; }
 .rp-lbls { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
