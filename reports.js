@@ -32,7 +32,7 @@ const RP_DEF = {
 const Reports = {
   month: '',
   sid: '',
-  tab: 'month',        // month(월간 리포트) | week(주간 테스트)
+  tab: 'week',         // week(주간 테스트, 처음 보이는 탭) | month(월간 리포트)
   week: 0,             // 주간 탭에서 고른 주차 (0 = 아직 안 고름 → 오늘이 든 주 / 1주)
   view: 'edit',        // edit(입력) | sum(월별 요약)
   _t: null,            // 자동 저장 타이머
@@ -161,6 +161,14 @@ const Reports = {
   },
   onLeave() { this.flushSave(); },
 
+  /* ---------- 위 고정: 제목줄 ~ 탭 줄은 스크롤해도 남고, 왼쪽 학생 목록은 그 바로 아래에 붙음 ---------- */
+  stickTop(main) {
+    if (App.page !== 'report' || !main) return;
+    const t = $('.rp-top', main);
+    if (t) main.style.setProperty('--rptop', Math.max(0, t.offsetHeight - 26) + 'px');
+    if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => this.stickTop($('#main')), 100)); }
+  },
+
   /* ---------- 화면 ---------- */
   render(main) {
     if (!this.month) this.month = App.selDate.slice(0, 7);
@@ -172,7 +180,8 @@ const Reports = {
     const wk = this.tabWeek();
     const isSum = this.view === 'sum';
 
-    let h = `<div class="rp-page"><div class="page-head"><h1>Report</h1>
+    queueMicrotask(() => this.stickTop(main));   // 다 그린 뒤 고정 머리 높이 맞추기
+    let h = `<div class="rp-page"><div class="rp-top"><div class="page-head"><h1>Report</h1>
       ${NavBar.month(this.month)}
       <button class="btn sm rp-sumbtn${isSum ? ' on' : ''}" data-rp="sum" title="이 달 반별 리포트 작성(발송) 현황">월별 요약</button>
       <button class="btn sm pdf" data-rp="pdf" title="이 달 반별 리포트 현황을 A4로 인쇄 · PDF 저장">PDF 저장</button>
@@ -180,14 +189,14 @@ const Reports = {
     if (!cfg.academy.trim()) h += `<div class="toolbar small soft"><span class="muted">⚙ 설정에서 학원 이름·로고·제목 문구를 넣으면 리포트 이미지 맨 위에 표시됩니다.</span></div>`;
 
     if (isSum) {
-      h += this.sumHtml(groups) + '</div>';
+      h += '</div>' + this.sumHtml(groups) + '</div>';   // 월별 요약은 탭이 없으니 제목줄에서 rp-top 닫기
       main.innerHTML = h;
       this.bind(main);
       return;
     }
 
     // 탭 (월간 리포트 | 주간 테스트) + 주간이면 주차 고르기
-    h += `<div class="tabs rp-tabs"><button type="button" data-rptab="month" class="${this.tab === 'month' ? 'active' : ''}">월간 리포트</button><button type="button" data-rptab="week" class="${this.tab === 'week' ? 'active' : ''}">주간 테스트</button></div>`;
+    h += `<div class="tabs rp-tabs"><button type="button" data-rptab="week" class="${this.tab === 'week' ? 'active' : ''}">주간 테스트</button><button type="button" data-rptab="month" class="${this.tab === 'month' ? 'active' : ''}">월간 리포트</button></div></div>`;   // rp-top 닫기
     if (this.tab === 'week') {
       h += `<div class="rp-weeks">${this.weeksOf(this.month).map(w => `<button type="button" data-wk="${w.n}" class="${w.n === wk ? 'on' : ''}"><b>${w.n}주차</b><small>${this.wkRange(w)}</small></button>`).join('')}</div>`;
     }
@@ -220,7 +229,7 @@ const Reports = {
         ${RP_AREAS.map(([k]) => `<div class="rp-area"><label>${esc(labels[k])}</label><textarea data-k="${k}" rows="4">${esc(r[k] || '')}</textarea></div>`).join('')}
         <div class="rp-acts"><button class="btn" data-rp="pv">미리보기</button><button class="btn rp-reset" data-rp="reset" title="이 학생의 이 칸들을 모두 비웁니다">초기화</button>
           <button class="btn primary" data-rp="jpg">JPG 저장</button>
-          <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)"><span class="rp-ck">✓ </span>이미지 복사</button></div></div>`;
+          <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)"><span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span></button></div></div>`;
     }
     h += '</div></div>';
     main.innerHTML = h;
@@ -834,8 +843,8 @@ const Reports = {
     const c = this.cpState(this.cpKey(sid, month, week));
     const full = !!(c && c.full);
     btn.classList.toggle('full', full);
-    if (n < 2) { btn.innerHTML = '<span class="rp-ck">✓ </span>이미지 복사'; return; }
-    btn.innerHTML = `<span class="rp-ck">✓ </span>이미지 복사<span class="rp-gauge">${[...Array(n).keys()].map(i => `<i class="${c && c.done.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+    if (n < 2) { btn.innerHTML = '<span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span>'; return; }
+    btn.innerHTML = `<span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span><span class="rp-gauge">${[...Array(n).keys()].map(i => `<i class="${c && c.done.has(i) ? 'on' : ''}"></i>`).join('')}</span>`;
   },
   // 열린 미리보기: 복사한 장의 버튼을 연한 색으로
   updPvCopy() {
@@ -889,7 +898,9 @@ const Reports = {
 .rp-page { max-width: 1180px; }
 .rp-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; align-items: start; }
 .rp-grid > .panel + .panel { margin-top: 0; }
-.rp-list { padding: 10px 8px 14px; position: sticky; top: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
+.rp-list { padding: 10px 8px 14px; position: sticky; top: var(--rptop, 0px); max-height: calc(100vh - 150px - var(--rptop, 0px)); overflow-y: auto; }
+/* 제목줄 ~ 탭 줄 고정 (-26px = #main 위 여백만큼 끌어올려 뒤 내용이 비치지 않게, 다른 화면 제목줄과 같은 방식) */
+.rp-top { position: sticky; top: -26px; z-index: 20; margin-top: -26px; padding-top: 26px; background: var(--bg); display: flow-root; }
 .rp-cnt { padding: 2px 8px 4px; }
 .rp-grp { display: flex; align-items: center; font-size: 13px; font-weight: 700; color: var(--ink-soft); padding: 12px 8px 4px; }
 .rp-st { display: flex; align-items: center; gap: 2px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
@@ -904,8 +915,12 @@ const Reports = {
 .rp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 /* 이미지 복사 게이지 (2장 이상): 장 수만큼 칸, 복사한 칸은 채움 · 다 복사하면 잠깐 가득 찬 모습 */
 .rp-cp { position: relative; overflow: hidden; }
-.rp-cp .rp-ck { visibility: hidden; }            /* ✓ 자리를 처음부터 잡아 두어 버튼 폭이 바뀌지 않게 */
-.rp-cp.full .rp-ck { visibility: visible; }
+/* 두 글자(✓ 있는 것 · 없는 것)를 한 자리에 겹쳐 둠 → 버튼 폭은 ✓ 있는 쪽에 맞춰 고정, 보이는 글자는 늘 가운데 */
+.rp-cpw { display: inline-grid; }
+.rp-cpw > span { grid-area: 1 / 1; justify-self: center; }
+.rp-cp .ck-v { visibility: hidden; }
+.rp-cp.full .ck-v { visibility: visible; }
+.rp-cp.full .ck-n { visibility: hidden; }
 .rp-cp .rp-gauge { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 4px; display: flex; gap: 3px; pointer-events: none; }
 .rp-cp .rp-gauge i { flex: 1; border-radius: 2px; background: var(--line-strong); transition: background .2s; }
 .rp-cp .rp-gauge i.on { background: var(--accent); }
