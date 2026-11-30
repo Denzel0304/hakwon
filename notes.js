@@ -7,7 +7,8 @@
      위에서 고른 모의고사 교재에 붙는다 (파일 속 연도·월·학년은 확인 창에서 다르면 알려 주기만 함)
    · 내려받기: 이 회차 = 올린 파일 그대로(json) / 모두 = 회차마다 json 을 zip 하나로 → 그대로 다시 올릴 수 있음
    · 인쇄 (학습 노트): 범위(회차별 지문) → 지문마다 새 쪽에서 시작
-       지문(밑줄 ①② · 주제문 굵게) → 해석 → 주제·제목·요지 → 밑줄 어구 표(뜻·동의어·반의어) → 주제·제목 단어 표(뜻·동의어)
+       첫 쪽 = 지문(밑줄 ①② · 주제문 굵게) → 해석 → 주제·제목·요지 (늘 한 쪽에. 넉넉한 간격부터 맞춰 보고 넘치면 간격 → 글자 순으로 줄임)
+       둘째 쪽부터 = 주제·제목 단어 표(뜻·동의어) → 밑줄 어구 표(뜻·동의어·반의어)
        종이·머리글(학원명·날짜·이름)·학생 목록·인쇄 방식은 변형문제 탭 인쇄 창과 같음 (Prints.kit · Banks 의 학생 고르기를 같이 씀)
    · 단어 시험: 범위(회차별 지문) · 유형(영→한 · 동의어 쓰기 · 반의어 쓰기, 여러 개 고르면 고르게 나눠 섞음)
        · 단어(밑줄 어구 · 주제·제목 단어 · 동의어 · 반의어 — 영→한 문항 풀, 동의어·반의어 쓰기는 밑줄 어구·주제·제목 단어에서만)
@@ -416,7 +417,7 @@ const Notes = {
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         ${this.rangeSecHtml(dm)}
-        <div class="pr-sec"><h2>내용</h2><p class="pr-hint">지문마다 새 쪽에서 시작해요. 지문(밑줄 번호 · 주제문 굵게) → 해석 → 주제·제목·요지 → 밑줄 어구 표(뜻·동의어·반의어) → 주제·제목 단어 표(뜻·동의어) 순서예요.</p></div>
+        <div class="pr-sec"><h2>내용</h2><p class="pr-hint">지문마다 새 쪽에서 시작해요. 첫 쪽에 지문(밑줄 번호 · 주제문 굵게) · 해석 · 주제·제목·요지, 둘째 쪽부터 주제·제목 단어 표 → 밑줄 어구 표가 나와요.</p></div>
         <div class="pr-sec"><h2>글자</h2>
           <label class="pr-fld"><span>학원명</span><input type="text" data-bp-ac value="${esc(K.academy())}" placeholder="학원명을 입력하세요" maxlength="40" autocomplete="off"></label>
           <p class="pr-hint">표지+양식의 학원명과 같은 값이에요.</p>
@@ -453,9 +454,10 @@ const Notes = {
         <span class="pn-field">이름<span class="pn-blank${n ? ' pn-val' : ''}" style="width:38mm">${esc(n)}</span></span>
       </div></div>`;
   },
-  // 지문 하나 → 종이에 흘려 넣을 덩어리 [{ html, cont }] (cont = 표가 다음 쪽으로 넘어가면 그 쪽 맨 위에 다시 넣을 표 머리)
+  // 지문 하나 → { front: 첫 쪽 덩어리(지문·해석·주제·제목·요지), back: 둘째 쪽부터 흘려 넣을 덩어리(주제·제목 단어 표 → 밑줄 어구 표) }
+  // 덩어리 = { html, cont, tbl } (cont = 표가 다음 쪽으로 넘어가면 그 쪽 맨 위에 다시 넣을 표 머리)
   blocks(m, p) {
-    const out = [];
+    const out = [], back = [];
     const sy = (l) => l.length ? l.map(x => `<span class="nt-sy"><b>${esc(x.w)}</b> ${esc(x.ko)}</span>`).join('') : '<span class="nt-none">—</span>';
     out.push({ html: `<div class="nt-blk"><div class="nt-ph"><span class="pn-tag">${esc(NP.shortName(m))} · ${esc(p.num)}번</span>${p.gist_type ? `<span class="nt-gt">${esc(p.gist_type)}</span>` : ''}</div>
       <div class="nt-en">${this.bodyHtml(p, 'nt-tp')}</div></div>` });
@@ -465,27 +467,41 @@ const Notes = {
       out.push({ html: `<div class="nt-blk nt-xg"><div class="nt-xl">${esc(label)}</div><div class="nt-xs">${list.map(x => `<div class="nt-x"><span class="nt-k">${esc(this.KIND_NAME[x.kind] || x.kind)}</span><div><div class="nt-xe">${esc(x.en)}</div><div class="nt-xk">${esc(x.ko)}</div></div></div>`).join('')}</div></div>` });
     };
     xg('주제', p.topics); xg('제목', p.titles); xg(p.gist_type || '요지', p.gists);
-    if (p.underlines.length) {
-      const head = `<div class="nt-tr nt-u nt-th"><span>번호</span><span>밑줄 어구</span><span>뜻</span><span>동의어</span><span>반의어</span></div>`;
-      p.underlines.forEach((u, i) => {
-        const row = `<div class="nt-tr nt-u"><span class="nt-c">${this.cir(u.n)}</span><span><b>${esc(u.head || u.t)}</b></span><span>${esc(u.ko)}</span><span>${sy(u.syn)}</span><span>${sy(u.ant)}</span></div>`;
-        out.push({ html: i ? row : `<div class="nt-sh">밑줄 어구</div>${head}${row}`, cont: head, tbl: true });
-      });
-    }
     if (p.words.length) {
       const head = `<div class="nt-tr nt-w nt-th"><span>주제·제목 단어</span><span>뜻</span><span>동의어</span></div>`;
       p.words.forEach((w, i) => {
         const row = `<div class="nt-tr nt-w"><span><b>${esc(w.w)}</b></span><span>${esc(w.ko)}</span><span>${sy(w.syn)}</span></div>`;
-        out.push({ html: i ? row : `<div class="nt-sh">주제·제목 단어</div>${head}${row}`, cont: head, tbl: true });
+        back.push({ html: i ? row : `<div class="nt-sh">주제·제목 단어</div>${head}${row}`, cont: head, tbl: true });
       });
     }
-    return out;
+    if (p.underlines.length) {
+      const head = `<div class="nt-tr nt-u nt-th"><span>번호</span><span>밑줄 어구</span><span>뜻</span><span>동의어</span><span>반의어</span></div>`;
+      p.underlines.forEach((u, i) => {
+        const row = `<div class="nt-tr nt-u"><span class="nt-c">${this.cir(u.n)}</span><span><b>${esc(u.head || u.t)}</b></span><span>${esc(u.ko)}</span><span>${sy(u.syn)}</span><span>${sy(u.ant)}</span></div>`;
+        back.push({ html: i ? row : `<div class="nt-sh">밑줄 어구</div>${head}${row}`, cont: head, tbl: true });
+      });
+    }
+    return { front: out, back };
+  },
+  // 첫 쪽 간격·글자 단계: 넉넉한 간격부터 시작해 한 쪽에 다 들어가는 첫 단계를 씀 (간격을 먼저 줄이고, 그래도 넘치면 글자를 조금씩 줄임)
+  FRONT_FIT: [[7, 1], [6, 1], [5, 1], [4.2, 1], [3.4, 1], [2.6, 1], [2.2, 0.97], [2, 0.94], [1.8, 0.91], [1.6, 0.88], [1.4, 0.85], [1.2, 0.82]],
+  // 첫 쪽: 정리(지문·해석·주제·제목·요지)를 늘 한 쪽에 → [본문]. 가장 작은 단계로도 넘치면 흘려 넣기(내용이 잘리지 않게)
+  frontPage(host, blocks) {
+    const html = blocks.map(b => `<div class="nt-wrap">${b.html}</div>`).join('');
+    let st = '';
+    for (const [g, f] of this.FRONT_FIT) {
+      st = `--g:${g}mm;--f:${f}`;
+      host.innerHTML = `<div class="pn-sheet nt-sheet">${this.headHtml('')}<div class="nt-body nt-front" style="${st}">${html}</div></div>`;
+      const box = host.querySelector('.nt-body'), l = box.lastElementChild;
+      if (!l || l.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom - 1) return [{ html, st }];
+    }
+    return this.flow(host, blocks, st).map(h => ({ html: h, st }));
   },
   // 한 단 흘려 넣기: 덩어리를 차례대로 채우다 넘치면 새 쪽 (표 줄이면 새 쪽 맨 위에 표 머리를 다시 넣음) → 쪽마다 본문 HTML
-  flow(host, blocks) {
+  flow(host, blocks, st) {
     const pages = [];
     let box = null;
-    const newPage = () => { host.innerHTML = `<div class="pn-sheet nt-sheet">${this.headHtml('')}<div class="nt-body"></div></div>`; box = host.querySelector('.nt-body'); };
+    const newPage = () => { host.innerHTML = `<div class="pn-sheet nt-sheet">${this.headHtml('')}<div class="nt-body${st ? ' nt-front' : ''}"${st ? ` style="${st}"` : ''}></div></div>`; box = host.querySelector('.nt-body'); };
     const fits = () => { const l = box.lastElementChild; return !l || l.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom - 1; };
     newPage();
     for (let i = 0; i < blocks.length; i++) {
@@ -510,7 +526,8 @@ const Notes = {
     host.style.cssText = 'position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none;z-index:-1';
     document.body.appendChild(host);
     try {
-      const pages = list.map(({ m, p }) => this.flow(host, this.blocks(m, p)));
+      // 지문마다: 첫 쪽 = 정리 · 둘째 쪽부터 = 단어 표 → 밑줄 어구 표 (쪽 = { html, st })
+      const pages = list.map(({ m, p }) => { const bl = this.blocks(m, p); return this.frontPage(host, bl.front).concat(bl.back.length ? this.flow(host, bl.back).map(h => ({ html: h, st: '' })) : []); });
       this._cache = { key, pages };
       return pages;
     } finally { host.remove(); }
@@ -518,7 +535,7 @@ const Notes = {
   // 한 부 → [{ html, cap, blank }]
   copyPages(list, pages, nm) {
     const out = [];
-    pages.forEach((ps, i) => ps.forEach((b, j) => out.push({ html: `<div class="pn-sheet nt-sheet">${this.headHtml(nm)}<div class="nt-body">${b}</div></div>`, cap: `${list[i].p.num}번${ps.length > 1 ? ` ${j + 1}/${ps.length}` : ''}` })));
+    pages.forEach((ps, i) => ps.forEach((b, j) => out.push({ html: `<div class="pn-sheet nt-sheet">${this.headHtml(nm)}<div class="nt-body${b.st ? ' nt-front' : ''}"${b.st ? ` style="${b.st}"` : ''}>${b.html}</div></div>`, cap: `${list[i].p.num}번${ps.length > 1 ? ` ${j + 1}/${ps.length}` : ''}` })));
     if (this.set.duplex && out.length % 2) out.push({ html: '<div class="pn-sheet"></div>', cap: '빈 면 (양면 인쇄용)', blank: true });
     return out;
   },
@@ -761,26 +778,28 @@ const Notes = {
 
   /* ---------- 종이 CSS (표지+양식의 .pn-sheet 위에 더함 · 테마와 상관없이 고정) ---------- */
   PAPER_CSS: `
-.pn-sheet .nt-body{flex:1;min-height:0;overflow:hidden;font-family:"Noto Serif KR",serif;color:#1f272d}
+.pn-sheet .nt-body{flex:1;min-height:0;overflow:hidden;font-family:"Noto Serif KR",serif;color:#1f272d;--f:1;--g:2.4mm}
 .pn-sheet .nt-wrap{padding-bottom:2.4mm}
+.pn-sheet .nt-front .nt-wrap{padding-bottom:var(--g)}
 .pn-sheet .nt-wrap.nt-rw{padding-bottom:0}
 .pn-sheet .nt-ph{display:flex;align-items:center;gap:3mm;margin-bottom:2mm}
 .pn-sheet .nt-gt{font-size:8.5pt;font-weight:700;color:var(--pn-ink-soft)}
-.pn-sheet .nt-en p{font-size:10pt;line-height:1.72;text-align:justify;text-indent:3mm;margin:0;overflow-wrap:anywhere}
+.pn-sheet .nt-en p{font-size:calc(10pt * var(--f));line-height:1.72;text-align:justify;text-indent:3mm;margin:0;overflow-wrap:anywhere}
 .pn-sheet .nt-en p + p{margin-top:1mm}
 .pn-sheet .nt-en u{text-decoration:underline;text-underline-offset:0.6mm}
-.pn-sheet .nt-mk{font-weight:700;font-size:8.6pt;margin-right:0.4mm;text-indent:0}
+.pn-sheet .nt-mk{font-weight:700;font-size:calc(8.6pt * var(--f));margin-right:0.4mm;text-indent:0}
 .pn-sheet .nt-tp{font-weight:700}
-.pn-sheet .nt-ko{font-family:"Gowun Dodum",sans-serif;font-size:8.6pt;line-height:1.6;color:#3d4950;border:0.25mm solid var(--pn-frame);border-radius:2mm;padding:1.8mm 2.6mm;text-align:justify}
+.pn-sheet .nt-ko{font-family:"Gowun Dodum",sans-serif;font-size:calc(8.6pt * var(--f));line-height:1.6;color:#3d4950;border:0.25mm solid var(--pn-frame);border-radius:2mm;padding:1.8mm 2.6mm;text-align:justify}
 .pn-sheet .nt-lab{font-family:"Gowun Batang",serif;font-weight:700;font-size:8pt;background:var(--pn-tag-bg);color:var(--pn-tag-ink);border-radius:10mm;padding:0.2mm 2mm;margin-right:2mm}
-.pn-sheet .nt-xg{display:flex;gap:2.4mm;border-top:0.25mm solid var(--pn-line);padding-top:1.6mm}
+.pn-sheet .nt-xg{display:flex;gap:2.4mm;border-top:0.25mm solid var(--pn-line);padding-top:calc(1mm + var(--g) * 0.4)}
 .pn-sheet .nt-xl{flex:none;width:11mm;font-family:"Gowun Batang",serif;font-weight:700;font-size:9.5pt;color:var(--pn-tag-ink)}
 .pn-sheet .nt-xs{flex:1;min-width:0}
-.pn-sheet .nt-x{display:flex;gap:2mm;margin-bottom:1mm}
+.pn-sheet .nt-x{display:flex;gap:2mm;margin-bottom:calc(0.4mm + var(--g) * 0.3)}
+.pn-sheet .nt-x:last-child{margin-bottom:0}
 .pn-sheet .nt-k{flex:none;width:11mm;font-size:7pt;font-weight:700;color:var(--pn-ink-soft);padding-top:0.6mm}
-.pn-sheet .nt-xe{font-size:9.6pt;font-weight:700;line-height:1.35}
-.pn-sheet .nt-xk{font-family:"Gowun Dodum",sans-serif;font-size:8pt;color:#56636b;line-height:1.35}
-.pn-sheet .nt-sh{font-family:"Gowun Batang",serif;font-weight:700;font-size:9.5pt;color:var(--pn-tag-ink);border-top:0.25mm solid var(--pn-line);padding-top:1.6mm;margin:1.2mm 0 1mm}
+.pn-sheet .nt-xe{font-size:calc(9.6pt * var(--f));font-weight:700;line-height:1.35}
+.pn-sheet .nt-xk{font-family:"Gowun Dodum",sans-serif;font-size:calc(8pt * var(--f));color:#56636b;line-height:1.35}
+.pn-sheet .nt-sh{font-family:"Gowun Batang",serif;font-weight:700;font-size:9.5pt;color:var(--pn-tag-ink);margin:5mm 0 1mm}
 .pn-sheet .nt-tr{display:grid;gap:2mm;align-items:start;padding:0.9mm 0;border-bottom:0.2mm solid var(--pn-line);font-size:8.4pt;line-height:1.4}
 .pn-sheet .nt-tr > span{min-width:0;overflow-wrap:anywhere}
 .pn-sheet .nt-u{grid-template-columns:6mm 34mm 28mm 1fr 38mm}
@@ -791,6 +810,7 @@ const Notes = {
 .pn-sheet .nt-sy{display:inline-block;margin-right:2.6mm;font-family:"Gowun Dodum",sans-serif;font-size:7.8pt;color:#3d4950}
 .pn-sheet .nt-sy b{font-family:"Noto Serif KR",serif;font-size:8.4pt;color:#1f272d}
 .pn-sheet .nt-none{color:var(--pn-ink-soft)}
+.pn-sheet .nt-body > .nt-wrap:first-child .nt-sh{margin-top:0}
 .pn-sheet .nt-u > span:nth-child(3), .pn-sheet .nt-w > span:nth-child(2){font-family:"Gowun Dodum",sans-serif}
 `,
   ensureCss() {
