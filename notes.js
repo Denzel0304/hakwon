@@ -309,7 +309,6 @@ const Notes = {
       const p = $('[data-bp-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
       syncIndet();
       $('[data-bp-printbtn]', b).textContent = this.printLabel();
-      const cp = $('[data-bp-copies]', b); if (cp) cp.disabled = this.pick.mode === 'class';
       cb.upd();
     };
     syncIndet();
@@ -331,7 +330,6 @@ const Notes = {
       if (t.matches('[data-bp-ac]')) { K.setAcademy(t.value); cb.upd(); }
       else if (t.matches('[data-bp-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; cb.upd(); }
       else if (t.matches('[data-bp-name]')) { this.pr.name = t.value; cb.upd(); }
-      else if (t.matches('[data-bp-copies]')) this.pr.copies = t.value;
     });
     b.addEventListener('change', (e) => {
       const t = e.target;
@@ -365,18 +363,15 @@ const Notes = {
     });
     return { syncIndet };
   },
-  // 인쇄할 이름 목록 (반에서 선택 = 학생마다 · 직접 입력 = 부수만큼 같은 이름). 못 정하면 null
+  // 인쇄할 이름 목록 (반에서 선택 = 학생마다 · 직접 입력 = 1부, 부수는 인쇄창에서). 못 정하면 null
   printNames(b) {
     if (this.pick.mode === 'class') {
       const list = this.pickStudents();
       if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return null; }
       return list.map(s => s.name);
     }
-    const inp = $('[data-bp-copies]', b), v = String(inp.value || '').trim();
-    if (v === '') { toast('출력 부수를 입력하세요.'); inp.focus(); return null; }
-    const n = /^\d+$/.test(v) ? parseInt(v, 10) : 0;
-    if (n < 1 || n > 500) { toast('출력 부수는 1에서 500 사이로 입력하세요.'); inp.focus(); return null; }
-    return Array.from({ length: n }, () => this.pr.name);
+    // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
+    return [this.pr.name];
   },
   // 미리보기 썸네일 (누르면 크게) — 변형문제 인쇄 창과 같은 모양
   thumbs(pv, pages, nm) {
@@ -398,10 +393,9 @@ const Notes = {
       <label class="chk pr-chk"><input type="checkbox" data-bp-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
       <p class="pr-hint" data-bp-dxhint>${hint}</p>
       <div class="pr-print" style="margin-top:10px">
-        <input type="number" data-bp-copies min="1" max="500" step="1" value="${esc(this.pr.copies)}" placeholder="부수" aria-label="출력 부수"${this.pick.mode === 'class' ? ' disabled' : ''}>
         <button type="button" class="btn primary" data-nta="p-print" data-bp-printbtn>${this.printLabel()}</button>
       </div>
-      <div class="pr-note">인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>`;
+      <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>`;
   },
 
   /* =========================================================
@@ -664,13 +658,11 @@ const Notes = {
     return { qs, ak };
   },
   pad(arr) { if (this.set.duplex && arr.length % 2) arr.push(Vocas.kit.blankPage()); return arr; },
-  // 인쇄 순서: 반에서 선택 = 학생마다 (시험지 + 정답지) / 직접 입력 = 시험지 × 부수 + 정답지 1부
-  testHtml(tests, manual) {
+  // 인쇄 순서: 학생(또는 1부)마다 시험지 + 정답지. 직접 입력은 1부만 만들고 부수는 인쇄창에서 정함
+  //   → 인쇄창에서 8부를 고르면 (시험지+정답지) × 8 로 나옴
+  testHtml(tests) {
     const out = [];
-    if (manual) {
-      tests.forEach(({ t, name }) => out.push(...this.pad(this.testPages(t, name).qs)));
-      if (this.set.answer && tests.length) out.push(...this.pad(this.testPages(tests[0].t, '').ak));
-    } else tests.forEach(({ t, name }) => { const p = this.testPages(t, name); out.push(...this.pad(p.qs)); if (this.set.answer) out.push(...this.pad(p.ak)); });
+    tests.forEach(({ t, name }) => { const p = this.testPages(t, name); out.push(...this.pad(p.qs)); if (this.set.answer) out.push(...this.pad(p.ak)); });
     return out.join('');
   },
   wtypesHtml(dm) {
@@ -773,7 +765,7 @@ const Notes = {
     if (r.err) { toast(r.err); return; }
     const tests = manual ? names.map(name => ({ name, t: r.tests[0].t })) : r.tests;
     const V = Vocas.kit;
-    V.printPaper(V.fitHtml(this.testHtml(tests, manual)), `단어시험_${tests[0].t.book}_${todayStr()}`);
+    V.printPaper(V.fitHtml(this.testHtml(tests)), `단어시험_${tests[0].t.book}_${todayStr()}`);
   },
 
   /* ---------- 종이 CSS (표지+양식의 .pn-sheet 위에 더함 · 테마와 상관없이 고정) ---------- */

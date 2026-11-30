@@ -385,10 +385,9 @@ const Essays = {
           <label class="chk pr-chk"><input type="checkbox" data-wp-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <p class="pr-hint" data-wp-dxhint>${this.dxHint()}</p>
           <div class="pr-print" style="margin-top:10px">
-            <input type="number" data-wp-copies min="1" max="500" step="1" value="${esc(this.pr.copies)}" placeholder="부수" aria-label="출력 부수"${this.pick.mode === 'class' ? ' disabled' : ''}>
             <button type="button" class="btn primary" data-wa="wp-print" data-wp-printbtn>${this.printLabel()}</button>
           </div>
-          <div class="pr-note">인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
+          <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
       <section class="wx-pview" data-wrprev></section>
     </div>`;
@@ -407,7 +406,6 @@ const Essays = {
           const p = $('[data-wp-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
           syncIndet();
           $('[data-wp-printbtn]', b).textContent = this.printLabel();
-          $('[data-wp-copies]', b).disabled = this.pick.mode === 'class';
           upd();
         };
         syncIndet();
@@ -427,7 +425,6 @@ const Essays = {
           if (t.matches('[data-wp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-wp-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
           else if (t.matches('[data-wp-name]')) { this.pr.name = t.value; upd(); }
-          else if (t.matches('[data-wp-copies]')) this.pr.copies = t.value;
           else if (t.matches('[data-wp-gap]')) {
             this.set.gap = parseFloat(t.value); this.saveSet();
             $('[data-wp-gapout]', b).textContent = this.set.gap.toFixed(1) + 'mm'; upd();
@@ -640,11 +637,8 @@ const Essays = {
       if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return; }
       names = list.map(s => s.name);
     } else {
-      const inp = $('[data-wp-copies]', b), v = String(inp.value || '').trim();
-      if (v === '') { toast('출력 부수를 입력하세요.'); inp.focus(); return; }
-      const n = /^\d+$/.test(v) ? parseInt(v, 10) : 0;
-      if (n < 1 || n > 500) { toast('출력 부수는 1에서 500 사이로 입력하세요.'); inp.focus(); return; }
-      names = Array.from({ length: n }, () => this.pr.name);
+      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
+      names = [this.pr.name];
     }
     const pg = await this.paginate(items);
     const html = names.map(nm => this.copyPages(pg, nm).map(p => p.html).join('')).join('');

@@ -267,10 +267,9 @@ const MockTest = {
         <div class="pr-sec"><h2>출력</h2>
           <label class="chk pr-chk"><input type="checkbox" data-mp-duplex ${Banks.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <div class="pr-print" style="margin-top:10px">
-            <input type="number" data-mp-copies min="1" max="500" step="1" value="${esc(Banks.pr.copies)}" placeholder="부수" aria-label="출력 부수"${Banks.pick.mode === 'class' ? ' disabled' : ''}>
             <button type="button" class="btn primary" data-mxa="print" data-mp-printbtn>${Banks.printLabel()}</button>
           </div>
-          <div class="pr-note">인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
+          <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-mxsum></p><div data-mxpv></div></section>
     </div>`;
@@ -291,7 +290,6 @@ const MockTest = {
           const p = $('[data-bp-picked]', b); if (p) p.innerHTML = Banks.nmPickedHtml();
           syncIndet();
           $('[data-mp-printbtn]', b).textContent = Banks.printLabel();
-          $('[data-mp-copies]', b).disabled = Banks.pick.mode === 'class';
           upd();
         };
         syncIndet();
@@ -319,7 +317,6 @@ const MockTest = {
           else if (t.matches('[data-mp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-mp-date]')) { Banks.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
           else if (t.matches('[data-bp-name]')) { Banks.pr.name = t.value; upd(); }
-          else if (t.matches('[data-mp-copies]')) Banks.pr.copies = t.value;
         });
         b.addEventListener('change', (e) => {
           const t = e.target;
@@ -481,11 +478,8 @@ const MockTest = {
       if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return; }
       names = list.map(s => s.name);
     } else {
-      const inp = $('[data-mp-copies]', b), v = String(inp.value || '').trim();
-      if (v === '') { toast('출력 부수를 입력하세요.'); inp.focus(); return; }
-      const n = /^\d+$/.test(v) ? parseInt(v, 10) : 0;
-      if (n < 1 || n > 500) { toast('출력 부수는 1에서 500 사이로 입력하세요.'); inp.focus(); return; }
-      names = Array.from({ length: n }, () => Banks.pr.name);
+      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
+      names = [Banks.pr.name];
     }
     const pg = await Banks.paginate(r.items, this.title());
     const html = names.map(nm => Banks.copyPages(pg, nm).map(p => p.html).join('')).join('');

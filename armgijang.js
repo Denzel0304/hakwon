@@ -760,10 +760,9 @@ const Armg1738 = {
           <label class="chk pr-chk"><input type="checkbox" data-armg-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <p class="pr-hint" data-armg-dxhint>${this.dxHint()}</p>
           <div class="pr-print" style="margin-top:10px">
-            <input type="number" data-armg-copies min="1" max="500" step="1" value="${esc(this.pr.copies)}" placeholder="부수" aria-label="출력 부수"${this.pick.mode === 'class' ? ' disabled' : ''}>
             <button type="button" class="btn primary" data-pa="print" data-armg-printbtn>${this.printLabel()}</button>
           </div>
-          <div class="pr-note">인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
+          <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
       <section class="wx-pview" data-armg-prev></section>
     </div>`;
@@ -794,7 +793,6 @@ const Armg1738 = {
           const p = $('[data-armg-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
           syncIndet();
           $('[data-armg-printbtn]', b).textContent = this.printLabel();
-          $('[data-armg-copies]', b).disabled = this.pick.mode === 'class';
           upd();
         };
         syncIndet(); syncTitle(); syncOpts();
@@ -816,7 +814,6 @@ const Armg1738 = {
           if (t.matches('[data-armg-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-armg-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
           else if (t.matches('[data-armg-name]')) { this.pr.name = t.value; upd(); }
-          else if (t.matches('[data-armg-copies]')) this.pr.copies = t.value;
           else if (t.matches('[data-armg-cnt]')) { this.pr.count = t.value; upd(); }
           else if (t.matches('[data-armg-title]')) { this.pr.title = t.value; this.pr.titleManual = true; $('[data-armg-thint]', b).textContent = '직접 고친 제목이에요. “자동”을 누르면 고른 범위로 다시 만들어요.'; upd(); }
         });
@@ -1118,11 +1115,8 @@ const Armg1738 = {
       if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return null; }
       names = list.map(s => s.name);
     } else {
-      const inp = $('[data-armg-copies]', b), v = String(inp.value || '').trim();
-      if (v === '') { toast('출력 부수를 입력하세요.'); inp.focus(); return null; }
-      const n = /^\d+$/.test(v) ? parseInt(v, 10) : 0;
-      if (n < 1 || n > 500) { toast('출력 부수는 1에서 500 사이로 입력하세요.'); inp.focus(); return null; }
-      names = Array.from({ length: n }, () => this.pr.name);
+      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
+      names = [this.pr.name];
     }
     const title = this.titleText();
     const pg = await this.paginate(r.items, title);
