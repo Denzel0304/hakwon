@@ -14,7 +14,7 @@
        배열: 유형 = 유형별로 묶기(기본) / 섞기, 번호 = 순서대로(기본) / 섞기 (섞으면 같은 지문은 붙지 않게)
        한 부 = 문제지(2단) (+빈 면) + 해설지 (+빈 면) → 해설지는 늘 새 종이에서 시작
        해설지: 문항마다 정답 + 해설 (지문 해석은 넣지 않음). 삽입·순서는 정답만
-       종이·글꼴·머리글·학생 목록·인쇄 방식은 삽입·순서 탭과 같음 (Inserts·Orders 의 종이 CSS를 같이 씀)
+       종이·글꼴·머리글·인쇄 방식은 삽입·순서와 같음 (이름 칸은 늘 빈 줄, 1부만 만들고 부수는 인쇄창에서) (Inserts·Orders 의 종이 CSS를 같이 씀)
    ========================================================= */
 const Banks = {
   FORMAT: 'mg77-school-bank-v1',
@@ -48,8 +48,7 @@ const Banks = {
   cnt: { mode: 'all', n: 1 },
   arr: { type: 'group', num: 'asc' },
   seed: 1,
-  pick: { mode: 'manual', classId: '', sel: [] },
-  pr: { name: '', date: '', copies: '' },
+  pr: { date: '' },      // 학생 이름 칸은 종이에 빈 줄로 나옴 (학생이 직접 씀)
   set: null,              // { duplex, akType } — 이 기기에 저장
   _scache: null,          // 인쇄 버튼 묶음 쪽 나누기 결과 { key, ref, secs }
   LS: 'mg77_bk_settings',
@@ -143,7 +142,7 @@ const Banks = {
     this.db = null; this.files = new Map(); this.loaded = false; this.loadP = null; this.loadErr = false;
     this.matId = ''; this.openNum = ''; this.examId = ''; this.sel.clear(); this.types.clear(); this.vars = new Set(['orig']);
     this.cnt = { mode: 'all', n: 1 }; this.arr = { type: 'group', num: 'asc' }; this.seed = 1;
-    this.pick = { mode: 'manual', classId: '', sel: [] }; this.pr = { name: '', date: '', copies: '' }; this.set = null; this._cache = null;
+    this.pr = { date: '' }; this.set = null; this._cache = null;
     await new Promise(res => {
       const rq = indexedDB.deleteDatabase(this.DB);
       rq.onsuccess = rq.onerror = rq.onblocked = () => res();
@@ -613,18 +612,12 @@ const Banks = {
           <p class="pr-hint">표지+양식의 학원명과 같은 값이에요.</p>
           <label class="pr-fld"><span>날짜 (선택)</span>
             <div class="pr-inline"><input type="date" data-bp-date value="${esc(this.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-bka="bp-date-clear">지우기</button></div></label>
-          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요.</p></div>
-        <div class="pr-sec"><h2>학생 이름</h2>
-          <div class="pr-nm-mode" role="radiogroup" aria-label="학생 이름 넣는 방식">
-            <label class="chk"><input type="radio" name="bp-nm-mode" value="manual" ${this.pick.mode === 'class' ? '' : 'checked'}>직접 입력</label>
-            <label class="chk"><input type="radio" name="bp-nm-mode" value="class" ${this.pick.mode === 'class' ? 'checked' : ''}>반에서 선택</label>
-          </div>
-          <div data-bp-nmbody>${this.nmBodyHtml()}</div></div>
+          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요. 이름 칸은 늘 빈 줄로 나와요.</p></div>
         <div class="pr-sec"><h2>출력</h2>
           <label class="chk pr-chk"><input type="checkbox" data-bp-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <p class="pr-hint" data-bp-dxhint>${this.dxHint()}</p>
           <div class="pr-print" style="margin-top:10px">
-            <button type="button" class="btn primary" data-bka="bp-print" data-bp-printbtn>${this.printLabel()}</button>
+            <button type="button" class="btn primary" data-bka="bp-print">인쇄 / PDF</button>
           </div>
           <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
@@ -644,13 +637,6 @@ const Banks = {
           $('[data-bkvars]', b).innerHTML = this.varsHtml(d);
           syncIndet(); upd();
         };
-        const refreshNm = (listToo) => {
-          if (listToo) { const l = $('[data-bp-list]', b); if (l) { const bx = $('.pr-nm-stus', l), t = bx ? bx.scrollTop : 0; l.innerHTML = this.nmListHtml(); const nb = $('.pr-nm-stus', l); if (nb) nb.scrollTop = t; } }
-          const p = $('[data-bp-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
-          syncIndet();
-          $('[data-bp-printbtn]', b).textContent = this.printLabel();
-          upd();
-        };
         syncIndet();
         b.addEventListener('click', (e) => {
           const chip = e.target.closest('[data-bsg]');
@@ -667,14 +653,12 @@ const Banks = {
           else if (a === 'bt-none') { this.types.clear(); refreshPick(); }
           else if (a === 'bp-shuffle') { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); }
           else if (a === 'bp-date-clear') { this.pr.date = ''; $('[data-bp-date]', b).value = ''; upd(); }
-          else if (a === 'bp-nm-clear') { this.pick.sel = []; refreshNm(true); }
           else if (a === 'bp-print') this.doPrint(b);
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
           if (t.matches('[data-bp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-bp-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
-          else if (t.matches('[data-bp-name]')) { this.pr.name = t.value; upd(); }
           else if (t.matches('[data-bk-n]')) { const v = parseInt(t.value, 10); if (v >= 1 && v <= 50) { this.cnt.n = v; upd(); } }
         });
         b.addEventListener('change', (e) => {
@@ -696,18 +680,6 @@ const Banks = {
           else if (t.matches('[data-bp-duplex]')) {
             this.set.duplex = t.checked; this.saveSet();
             $('[data-bp-dxhint]', b).textContent = this.dxHint(); upd();
-          } else if (t.matches('[name="bp-nm-mode"]')) {
-            if (!t.checked) return;
-            this.pick.mode = t.value === 'class' ? 'class' : 'manual';
-            $('[data-bp-nmbody]', b).innerHTML = this.nmBodyHtml(); refreshNm(false);
-          } else if (t.matches('[data-bp-class]')) {
-            this.pick.classId = t.value;
-            const l = $('[data-bp-list]', b); if (l) l.innerHTML = '';
-            refreshNm(true);
-          } else if (t.matches('[data-bp-all]')) {
-            this.nmToggle(K.roster(this.pick.classId).map(s => s.id), t.checked); refreshNm(true);
-          } else if (t.matches('[data-bp-stu]')) {
-            this.nmToggle([t.dataset.bpStu], t.checked); refreshNm(true);
           }
         });
         this.prevBuild(b, md);
@@ -719,7 +691,6 @@ const Banks = {
   dxHint() {
     return this.set.duplex ? '문제지가 홀수 쪽이면 빈 면을 넣어 해설지가 늘 새 종이에서 시작하고, 해설지가 홀수 쪽이면 빈 면을 넣어 다음 부도 새 종이에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요. 해설지는 늘 새 쪽에서 시작해요.';
   },
-  printLabel() { const n = this.pickStudents().length; return this.pick.mode === 'class' ? `인쇄 / PDF (${n}명)` : '인쇄 / PDF'; },
 
   // 범위: 모의고사별 체크 + 지문 칩 (칩 숫자 = 지금 고른 유형·지문 종류의 문항 수)
   selHtml(dm) {
@@ -751,44 +722,6 @@ const Banks = {
       const n = base.filter(x => x.v === v && this.types.has(x.type)).length;
       return `<button type="button" class="np-c sm ${this.vars.has(v) ? 'on' : ''}" data-bkv="${v}">${nm}<small class="wx-cnt">${n}</small></button>`;
     }).join('');
-  },
-
-  /* ---------- 학생 이름 (삽입·순서 탭과 같은 방식) ---------- */
-  pickStudents() { return this.pick.sel.map(id => Store.get('students', id)).filter(Boolean); },
-  nmBodyHtml() {
-    const K = Prints.kit;
-    if (this.pick.mode !== 'class') return `<label class="pr-fld"><span>학생 이름</span><input type="text" data-bp-name value="${esc(this.pr.name)}" placeholder="비워 두면 빈 줄로 나와요" maxlength="20" autocomplete="off"></label>`;
-    const cls = K.classes();
-    if (this.pick.classId && !cls.some(c => c.id === this.pick.classId)) this.pick.classId = '';
-    return `<label class="pr-fld"><span>반</span>
-        <select data-bp-class><option value="">반을 고르세요</option>
-          ${cls.map(c => `<option value="${esc(c.id)}"${c.id === this.pick.classId ? ' selected' : ''}>${esc(c.name)} (${K.roster(c.id).length}명)</option>`).join('')}</select></label>
-      <div class="pr-nm-list" data-bp-list>${this.nmListHtml()}</div>
-      <div class="pr-nm-picked" data-bp-picked>${this.nmPickedHtml()}</div>
-      <p class="pr-hint">다른 반을 골라도 체크한 학생은 그대로 남아요. 고른 학생마다 한 부씩, 이름만 바뀌어 인쇄돼요.</p>`;
-  },
-  nmListHtml() {
-    if (!this.pick.classId) return '<div class="none">반을 고르면 학생 목록이 나와요.</div>';
-    const ros = Prints.kit.roster(this.pick.classId);
-    if (!ros.length) return '<div class="none">이 반에는 재원생이 없어요.</div>';
-    const on = new Set(this.pick.sel);
-    const all = ros.every(s => on.has(s.id)), some = ros.some(s => on.has(s.id));
-    return `<label class="chk pr-nm-all"><input type="checkbox" data-bp-all ${all ? 'checked' : ''}${!all && some ? ' data-indet' : ''}>반 전체 선택</label>
-      <div class="pr-nm-stus">${ros.map(s => `<label class="chk"><input type="checkbox" data-bp-stu="${esc(s.id)}" ${on.has(s.id) ? 'checked' : ''}>${esc(s.name)}${stTag(s) ? ` <small>${esc(stTag(s))}</small>` : ''}</label>`).join('')}</div>`;
-  },
-  nmPickedHtml() {
-    const list = this.pickStudents();
-    if (!list.length) return '<span class="none">고른 학생: 없음</span>';
-    return `<div class="pr-nm-ph"><b>고른 학생 ${list.length}명</b><button type="button" class="btn sm" data-bka="bp-nm-clear">모두 해제</button></div>
-      <div class="pr-nm-names">${list.map(s => esc(s.name)).join(', ')}</div>`;
-  },
-  nmToggle(ids, on) {
-    const cur = new Set(this.pick.sel);
-    ids.forEach(id => {
-      if (on && !cur.has(id)) { this.pick.sel.push(id); cur.add(id); }
-      else if (!on && cur.has(id)) cur.delete(id);
-    });
-    if (!on) this.pick.sel = this.pick.sel.filter(id => cur.has(id));
   },
 
   /* ---------- 종이 ---------- */
@@ -961,7 +894,7 @@ const Banks = {
     });
     return out;
   },
-  // 미리보기: 한 부 (반에서 선택이면 첫 학생 이름)
+  // 미리보기: 한 부
   async prevBuild(b, md) {
     const tok = ++this._tok;
     const pv = $('[data-bkpv]', b), sm = $('[data-bksum]', b);
@@ -973,12 +906,11 @@ const Banks = {
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
     const secs = await this.sections(items);
     if (tok !== this._tok || md.closed) return;
-    const nm = this.pick.mode === 'class' ? ((this.pickStudents()[0] || {}).name || '') : this.pr.name;
-    const pages = this.secPages(secs, nm).filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
+    const pages = this.secPages(secs, '').filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
     const nq = secs.reduce((n, x) => n + (x.qs ? x.pages.length : 0), 0), na = secs.reduce((n, x) => n + (x.qs ? 0 : x.pages.length), 0);
     sm.textContent = `고른 문항 ${items.length}개 → 문제 ${nq}쪽 + 해설 ${na}쪽`;
     const K = Prints.kit, s = 0.36;
-    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부${nm ? ` (${esc(nm)})` : ''} · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-bkbig="${i}">
+    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부 · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-bkbig="${i}">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
         <figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>`;
     pv.onclick = (e) => {
@@ -995,17 +927,9 @@ const Banks = {
     if (!this.sel.size || !this.types.size || !this.vars.size) { toast('인쇄할 지문·유형을 고르세요.'); return; }
     const items = this.items();
     if (!items.length) { toast('고른 조건에 맞는 문항이 없습니다.'); return; }
-    let names;
-    if (this.pick.mode === 'class') {
-      const list = this.pickStudents();
-      if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return; }
-      names = list.map(s => s.name);
-    } else {
-      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
-      names = [this.pr.name];
-    }
+    // 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다 — 프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐
     const secs = await this.sections(items);
-    const html = names.map(nm => this.secPages(secs, nm).map(p => p.html).join('')).join('');
+    const html = this.secPages(secs, '').map(p => p.html).join('');
     Prints.kit.printPaper(html, `변형문제_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + this.PAPER_CSS);
   },
 

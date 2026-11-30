@@ -9,12 +9,12 @@
    · 인쇄 (학습 노트): 범위(회차별 지문) → 지문마다 새 쪽에서 시작
        첫 쪽 = 지문(밑줄 ①② · 주제문 굵게) → 해석 → 주제·제목·요지 (늘 한 쪽에. 넉넉한 간격부터 맞춰 보고 넘치면 간격 → 글자 순으로 줄임)
        둘째 쪽부터 = 주제·제목 단어 표(뜻·동의어) → 밑줄 어구 표(뜻·동의어·반의어)
-       종이·머리글(학원명·날짜·이름)·학생 목록·인쇄 방식은 변형문제 탭 인쇄 창과 같음 (Prints.kit · Banks 의 학생 고르기를 같이 씀)
+       종이·머리글(학원명·날짜·이름)·인쇄 방식은 변형문제 탭 인쇄 창과 같음 (Prints.kit). 이름 칸은 늘 빈 줄
    · 단어 시험: 범위(회차별 지문) · 유형(영→한 · 동의어 쓰기 · 반의어 쓰기, 여러 개 고르면 고르게 나눠 섞음)
        · 단어(밑줄 어구 · 주제·제목 단어 · 동의어 · 반의어 — 영→한 문항 풀, 동의어·반의어 쓰기는 밑줄 어구·주제·제목 단어에서만)
        · 문항 수 → 시험지 한 장 안에서 같은 철자는 한 번만, 지문별로 고르게
        종이는 학생 › 단어 출제의 50칸 시험지·정답지 양식 그대로 (Vocas.kit)
-       직접 입력 = 같은 시험지 N부 + 정답지 1부 / 반에서 선택 = 학생마다 다르게 섞은 시험지 + 그 학생 정답지
+       시험지 + 정답지 1부만 만들고 부수는 인쇄창에서 정함 (모두 같은 시험지)
    ========================================================= */
 const Notes = {
   FORMAT: 'mg77-note-v1',
@@ -30,8 +30,7 @@ const Notes = {
   // 인쇄 창 · 단어 시험 창이 같이 씀 (앱을 켜 둔 동안 기억)
   sel: new Set(),         // 고른 지문 (교재id|번호)
   examId: '',
-  pick: { mode: 'manual', classId: '', sel: [] },
-  pr: { name: '', date: '', copies: '' },
+  pr: { date: '' },      // 학생 이름 칸은 종이에 빈 줄로 나옴 (학생이 직접 씀)
   set: null,              // { duplex, answer } — 이 기기에 저장
   LS: 'mg77_nt_settings',
   // 단어 시험 조건
@@ -40,8 +39,7 @@ const Notes = {
   _tok: 0,
   _cache: null,           // 학습 노트 쪽 나누기 { key, pages:[[본문]] }
 
-  // 학생 고르기 · 학교 시험 범위는 변형문제 탭(Banks)의 것을 그대로 빌려 씀 (this = Notes)
-  pickStudents: Banks.pickStudents, nmBodyHtml: Banks.nmBodyHtml, nmListHtml: Banks.nmListHtml, nmPickedHtml: Banks.nmPickedHtml, nmToggle: Banks.nmToggle,
+  // 학교 시험 범위는 변형문제 탭(Banks)의 것을 그대로 빌려 씀 (this = Notes)
   examList: Banks.examList, examLabel: Banks.examLabel, examSelHtml: Banks.examSelHtml,
 
   numKey(n) { return parseInt(n, 10) || 0; },
@@ -291,26 +289,10 @@ const Notes = {
       <div class="wx-psbtn"><button type="button" class="btn sm" data-nta="p-all">전체 선택</button><button type="button" class="btn sm" data-nta="p-none">선택 해제</button></div>
       <div class="wx-pslist" data-ntsel>${this.selHtml(dm, cntFn)}</div></div>`;
   },
-  nameSecHtml() {
-    return `<div class="pr-sec"><h2>학생 이름</h2>
-      <div class="pr-nm-mode" role="radiogroup" aria-label="학생 이름 넣는 방식">
-        <label class="chk"><input type="radio" name="bp-nm-mode" value="manual" ${this.pick.mode === 'class' ? '' : 'checked'}>직접 입력</label>
-        <label class="chk"><input type="radio" name="bp-nm-mode" value="class" ${this.pick.mode === 'class' ? 'checked' : ''}>반에서 선택</label>
-      </div>
-      <div data-bp-nmbody>${this.nmBodyHtml()}</div></div>`;
-  },
-  printLabel() { const n = this.pickStudents().length; return this.pick.mode === 'class' ? `인쇄 / PDF (${n}명)` : '인쇄 / PDF'; },
-  // 범위·학생·글자·출력 칸의 공통 이벤트. cb = { refresh(), upd(), print(), click(e) → true(처리함), change(e) → true, input(e) → true }
+  // 범위·글자·출력 칸의 공통 이벤트. cb = { refresh(), upd(), print(), click(e) → true(처리함), change(e) → true, input(e) → true }
   bindCommon(b, md, cb) {
     const K = Prints.kit;
     const syncIndet = () => $$('[data-indet]', b).forEach(x => { x.indeterminate = true; });
-    const refreshNm = (listToo) => {
-      if (listToo) { const l = $('[data-bp-list]', b); if (l) { const bx = $('.pr-nm-stus', l), t = bx ? bx.scrollTop : 0; l.innerHTML = this.nmListHtml(); const nb = $('.pr-nm-stus', l); if (nb) nb.scrollTop = t; } }
-      const p = $('[data-bp-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
-      syncIndet();
-      $('[data-bp-printbtn]', b).textContent = this.printLabel();
-      cb.upd();
-    };
     syncIndet();
     b.addEventListener('click', (e) => {
       const chip = e.target.closest('[data-ntsg]');
@@ -321,7 +303,6 @@ const Notes = {
       if (a === 'p-all') { this.dataMats().forEach(({ m, ps }) => ps.forEach(p => this.sel.add(m.id + '|' + p.num))); cb.refresh(); }
       else if (a === 'p-none') { this.sel.clear(); cb.refresh(); }
       else if (a === 'bp-date-clear') { this.pr.date = ''; const d = $('[data-bp-date]', b); if (d) d.value = ''; cb.upd(); }
-      else if (a === 'bp-nm-clear') { this.pick.sel = []; refreshNm(true); }
       else if (a === 'p-print') cb.print();
     });
     b.addEventListener('input', (e) => {
@@ -329,7 +310,6 @@ const Notes = {
       if (cb.input && cb.input(e)) return;
       if (t.matches('[data-bp-ac]')) { K.setAcademy(t.value); cb.upd(); }
       else if (t.matches('[data-bp-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; cb.upd(); }
-      else if (t.matches('[data-bp-name]')) { this.pr.name = t.value; cb.upd(); }
     });
     b.addEventListener('change', (e) => {
       const t = e.target;
@@ -347,36 +327,14 @@ const Notes = {
         this.set.duplex = t.checked; this.saveSet();
         const h = $('[data-bp-dxhint]', b); if (h && cb.dxHint) h.textContent = cb.dxHint();
         cb.upd();
-      } else if (t.matches('[name="bp-nm-mode"]')) {
-        if (!t.checked) return;
-        this.pick.mode = t.value === 'class' ? 'class' : 'manual';
-        $('[data-bp-nmbody]', b).innerHTML = this.nmBodyHtml(); refreshNm(false);
-      } else if (t.matches('[data-bp-class]')) {
-        this.pick.classId = t.value;
-        const l = $('[data-bp-list]', b); if (l) l.innerHTML = '';
-        refreshNm(true);
-      } else if (t.matches('[data-bp-all]')) {
-        this.nmToggle(K.roster(this.pick.classId).map(s => s.id), t.checked); refreshNm(true);
-      } else if (t.matches('[data-bp-stu]')) {
-        this.nmToggle([t.dataset.bpStu], t.checked); refreshNm(true);
       }
     });
     return { syncIndet };
   },
-  // 인쇄할 이름 목록 (반에서 선택 = 학생마다 · 직접 입력 = 1부, 부수는 인쇄창에서). 못 정하면 null
-  printNames(b) {
-    if (this.pick.mode === 'class') {
-      const list = this.pickStudents();
-      if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return null; }
-      return list.map(s => s.name);
-    }
-    // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
-    return [this.pr.name];
-  },
   // 미리보기 썸네일 (누르면 크게) — 변형문제 인쇄 창과 같은 모양
-  thumbs(pv, pages, nm) {
+  thumbs(pv, pages) {
     const K = Prints.kit, s = 0.36;
-    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부${nm ? ` (${esc(nm)})` : ''} · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-ntbig="${i}">
+    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부 · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-ntbig="${i}">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
         <figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>`;
     pv.onclick = (e) => {
@@ -393,7 +351,7 @@ const Notes = {
       <label class="chk pr-chk"><input type="checkbox" data-bp-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
       <p class="pr-hint" data-bp-dxhint>${hint}</p>
       <div class="pr-print" style="margin-top:10px">
-        <button type="button" class="btn primary" data-nta="p-print" data-bp-printbtn>${this.printLabel()}</button>
+        <button type="button" class="btn primary" data-nta="p-print">인쇄 / PDF</button>
       </div>
       <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>`;
   },
@@ -417,8 +375,7 @@ const Notes = {
           <p class="pr-hint">표지+양식의 학원명과 같은 값이에요.</p>
           <label class="pr-fld"><span>날짜 (선택)</span>
             <div class="pr-inline"><input type="date" data-bp-date value="${esc(this.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-nta="bp-date-clear">지우기</button></div></label>
-          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요.</p></div>
-        ${this.nameSecHtml()}
+          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요. 이름 칸은 늘 빈 줄로 나와요.</p></div>
         ${this.outputSecHtml(dxHint())}
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-ntsum></p><div data-ntpv></div></section>
@@ -541,17 +498,16 @@ const Notes = {
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
     const pages = await this.paginate(list);
     if (tok !== this._tok || md.closed) return;
-    const nm = this.pick.mode === 'class' ? ((this.pickStudents()[0] || {}).name || '') : this.pr.name;
-    const all = this.copyPages(list, pages, nm).filter(p => !p.blank);
+    const all = this.copyPages(list, pages, '').filter(p => !p.blank);
     sm.textContent = `고른 지문 ${list.length}개 → ${all.length}쪽`;
-    this.thumbs(pv, all, nm);
+    this.thumbs(pv, all);
   },
   async doPrint(b) {
     const list = this.picked(this.dataMats());
     if (!list.length) { toast('인쇄할 지문을 고르세요.'); return; }
-    const names = this.printNames(b); if (!names) return;
+    // 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다 — 프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐
     const pages = await this.paginate(list);
-    const html = names.map(nm => this.copyPages(list, pages, nm).map(p => p.html).join('')).join('');
+    const html = this.copyPages(list, pages, '').map(p => p.html).join('');
     Prints.kit.printPaper(html, `제목동반의어_${todayStr()}`, this.PAPER_CSS);
   },
 
@@ -658,8 +614,7 @@ const Notes = {
     return { qs, ak };
   },
   pad(arr) { if (this.set.duplex && arr.length % 2) arr.push(Vocas.kit.blankPage()); return arr; },
-  // 인쇄 순서: 학생(또는 1부)마다 시험지 + 정답지. 직접 입력은 1부만 만들고 부수는 인쇄창에서 정함
-  //   → 인쇄창에서 8부를 고르면 (시험지+정답지) × 8 로 나옴
+  // 인쇄 순서: 시험지 + 정답지 1부 → 인쇄창에서 8부를 고르면 (시험지+정답지) × 8 로 나옴
   testHtml(tests) {
     const out = [];
     tests.forEach(({ t, name }) => { const p = this.testPages(t, name); out.push(...this.pad(p.qs)); if (this.set.answer) out.push(...this.pad(p.ak)); });
@@ -696,8 +651,7 @@ const Notes = {
         <div class="pr-sec"><h2>문항 수</h2>
           <div class="pr-inline"><input type="number" data-ntn min="1" max="500" step="1" value="${esc(String(this.wt.n))}" style="width:80px" aria-label="문항 수"><span class="small soft" data-ntavail></span></div>
           <button type="button" class="btn sm" data-nta="w-shuffle" style="margin-top:8px">다시 섞기</button>
-          <p class="pr-hint">지문마다 고르게 뽑아요. 반에서 고르면 학생마다 다르게 섞여요.</p></div>
-        ${this.nameSecHtml()}
+          <p class="pr-hint">지문마다 고르게 뽑아요. 인쇄하는 시험지는 모두 같아요.</p></div>
         ${this.outputSecHtml(dxHint(), `<label class="chk pr-chk"><input type="checkbox" data-ntans ${this.set.answer ? 'checked' : ''}>정답지 함께 출력</label>`)}
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-ntsum></p><div data-ntpv></div></section>
@@ -735,15 +689,10 @@ const Notes = {
       buttons: [{ text: '닫기' }],
     });
   },
-  testNames() {
-    if (this.pick.mode === 'class') { const l = this.pickStudents(); return l.length ? l.map(s => s.name) : ['']; }
-    return [this.pr.name];
-  },
   testPrev(b, md) {
     const tok = ++this._tok;
     const pv = $('[data-ntpv]', b), sm = $('[data-ntsum]', b), av = $('[data-ntavail]', b);
-    const names = this.testNames().slice(0, 1);
-    const r = this.buildTests(names);
+    const r = this.buildTests(['']);
     const list = this.picked(this.dataMats());
     if (av) av.textContent = list.length && this.wt.types.size ? `출제할 수 있는 단어 ${this.pool(list).avail}개` : '';
     if (r.err) { pv.innerHTML = `<div class="wx-pv-empty">${esc(r.err)}</div>`; sm.textContent = ''; return; }
@@ -755,15 +704,14 @@ const Notes = {
     const tpl = document.createElement('template'); tpl.innerHTML = html;
     const els = [...tpl.content.querySelectorAll('.vc-page')];
     const pages = els.map((el, i) => ({ html: el.outerHTML, cap: i < p.qs.length ? `시험지 ${i + 1}/${p.qs.length}` : `정답지 ${i - p.qs.length + 1}/${p.ak.length}` }));
-    sm.textContent = `${t.range} · ${t.n}문항${this.pick.mode === 'class' ? ` · 학생 ${this.pickStudents().length}명 (학생마다 다르게 섞임)` : ''}`;
-    this.thumbs(pv, pages, name);
+    sm.textContent = `${t.range} · ${t.n}문항`;
+    this.thumbs(pv, pages);
   },
   testPrint(b) {
-    const names = this.printNames(b); if (!names) return;
-    const manual = this.pick.mode !== 'class';
-    const r = this.buildTests(manual ? [names[0]] : names);
+    // 시험지 + 정답지 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다
+    const r = this.buildTests(['']);
     if (r.err) { toast(r.err); return; }
-    const tests = manual ? names.map(name => ({ name, t: r.tests[0].t })) : r.tests;
+    const tests = r.tests;
     const V = Vocas.kit;
     V.printPaper(V.fitHtml(this.testHtml(tests)), `단어시험_${tests[0].t.book}_${todayStr()}`);
   },

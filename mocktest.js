@@ -257,17 +257,12 @@ const MockTest = {
         <div class="pr-sec"><h2>글자</h2>
           <label class="pr-fld"><span>학원명</span><input type="text" data-mp-ac value="${esc(K.academy())}" placeholder="학원명을 입력하세요" maxlength="40" autocomplete="off"></label>
           <label class="pr-fld"><span>날짜 (선택)</span>
-            <div class="pr-inline"><input type="date" data-mp-date value="${esc(Banks.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-mxa="date-clear">지우기</button></div></label></div>
-        <div class="pr-sec"><h2>학생 이름</h2>
-          <div class="pr-nm-mode" role="radiogroup" aria-label="학생 이름 넣는 방식">
-            <label class="chk"><input type="radio" name="mp-nm-mode" value="manual" ${Banks.pick.mode === 'class' ? '' : 'checked'}>직접 입력</label>
-            <label class="chk"><input type="radio" name="mp-nm-mode" value="class" ${Banks.pick.mode === 'class' ? 'checked' : ''}>반에서 선택</label>
-          </div>
-          <div data-mp-nmbody>${this.nmBody()}</div></div>
+            <div class="pr-inline"><input type="date" data-mp-date value="${esc(Banks.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-mxa="date-clear">지우기</button></div></label>
+          <p class="pr-hint">이름 칸은 늘 빈 줄로 나와요.</p></div>
         <div class="pr-sec"><h2>출력</h2>
           <label class="chk pr-chk"><input type="checkbox" data-mp-duplex ${Banks.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <div class="pr-print" style="margin-top:10px">
-            <button type="button" class="btn primary" data-mxa="print" data-mp-printbtn>${Banks.printLabel()}</button>
+            <button type="button" class="btn primary" data-mxa="print">인쇄 / PDF</button>
           </div>
           <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
@@ -285,13 +280,6 @@ const MockTest = {
           $('[data-mxhist]', b).innerHTML = this.histHtml();
           this.fixed = null; upd();
         };
-        const refreshNm = (listToo) => {
-          if (listToo) { const l = $('[data-bp-list]', b); if (l) l.innerHTML = Banks.nmListHtml(); }
-          const p = $('[data-bp-picked]', b); if (p) p.innerHTML = Banks.nmPickedHtml();
-          syncIndet();
-          $('[data-mp-printbtn]', b).textContent = Banks.printLabel();
-          upd();
-        };
         syncIndet();
         b.addEventListener('click', (e) => {
           const chip = e.target.closest('[data-mxg]');
@@ -308,7 +296,6 @@ const MockTest = {
           else if (a === 'tplreset') { this.loadCounts(); $('[data-mxtpl]', b).innerHTML = this.tplHtml(); this.fixed = null; upd(); }
           else if (a === 'save') this.saveSet(b);
           else if (a === 'date-clear') { Banks.pr.date = ''; $('[data-mp-date]', b).value = ''; upd(); }
-          else if (a === 'nm-clear') { Banks.pick.sel = []; refreshNm(true); }
           else if (a === 'print') this.doPrint(b);
         });
         b.addEventListener('input', (e) => {
@@ -316,7 +303,6 @@ const MockTest = {
           if (t.matches('[data-mxc]')) { const v = Math.max(0, Math.min(20, parseInt(t.value, 10) || 0)); this.counts[t.dataset.mxc] = v; $('[data-mxtot]', b).textContent = this.total(this.counts); this.updateCap(b); this.fixed = null; upd(); }
           else if (t.matches('[data-mp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-mp-date]')) { Banks.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
-          else if (t.matches('[data-bp-name]')) { Banks.pr.name = t.value; upd(); }
         });
         b.addEventListener('change', (e) => {
           const t = e.target;
@@ -338,13 +324,6 @@ const MockTest = {
           else if (t.matches('[name="mx-ratio"]')) { this.ratio = +t.value; this.fixed = null; upd(); }
           else if (t.matches('[data-mxskip]')) { this.skipUsed = t.checked; this.fixed = null; upd(); }
           else if (t.matches('[data-mp-duplex]')) { Banks.set.duplex = t.checked; Banks.saveSet(); upd(); }
-          else if (t.matches('[name="mp-nm-mode"]')) {
-            if (!t.checked) return;
-            Banks.pick.mode = t.value === 'class' ? 'class' : 'manual';
-            $('[data-mp-nmbody]', b).innerHTML = this.nmBody(); refreshNm(false);
-          } else if (t.matches('[data-bp-class]')) { Banks.pick.classId = t.value; const l = $('[data-bp-list]', b); if (l) l.innerHTML = ''; refreshNm(true); }
-          else if (t.matches('[data-bp-all]')) { Banks.nmToggle(K.roster(Banks.pick.classId).map(s => s.id), t.checked); refreshNm(true); }
-          else if (t.matches('[data-bp-stu]')) { Banks.nmToggle([t.dataset.bpStu], t.checked); refreshNm(true); }
         });
         this.prevBuild(b, md);
       },
@@ -352,7 +331,6 @@ const MockTest = {
       buttons: [{ text: '닫기' }],
     });
   },
-  nmBody() { return Banks.nmBodyHtml(); },
 
   selHtml() {
     return Banks.dataMats().map(({ m, its }) => {
@@ -452,11 +430,10 @@ const MockTest = {
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
     const pg = await Banks.paginate(r.items, this.title());
     if (tok !== this._tok || md.closed) return;
-    const nm = Banks.pick.mode === 'class' ? ((Banks.pickStudents()[0] || {}).name || '') : Banks.pr.name;
-    const pages = Banks.copyPages(pg, nm).filter(p => !p.blank);
+    const pages = Banks.copyPages(pg, '').filter(p => !p.blank);
     sm.textContent = `${r.items.length}문항 → 문제 ${pg.qs.length}쪽 + 해설 ${pg.ak.length}쪽`;
     const K = Prints.kit, s = 0.36;
-    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부${nm ? ` (${esc(nm)})` : ''} · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-mxbig="${i}">
+    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부 · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-mxbig="${i}">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
         <figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>`;
     pv.onclick = (e) => {
@@ -472,17 +449,9 @@ const MockTest = {
   async doPrint(b) {
     const r = this._last;
     if (!r || !r.items.length) { toast('인쇄할 문항이 없습니다.'); return; }
-    let names;
-    if (Banks.pick.mode === 'class') {
-      const list = Banks.pickStudents();
-      if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return; }
-      names = list.map(s => s.name);
-    } else {
-      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
-      names = [Banks.pr.name];
-    }
+    // 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다 — 프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐
     const pg = await Banks.paginate(r.items, this.title());
-    const html = names.map(nm => Banks.copyPages(pg, nm).map(p => p.html).join('')).join('');
+    const html = Banks.copyPages(pg, '').map(p => p.html).join('');
     Prints.kit.printPaper(html, `모의시험_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + Banks.PAPER_CSS);
   },
 };

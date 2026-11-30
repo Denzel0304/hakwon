@@ -11,14 +11,13 @@
        ] }
    · 인쇄 (이 탭의 인쇄 창): 여러 교재에서 하위 항목을 고름 → 한 부 = 요약(영문 + 한글) → 따라쓰기 노트(한 장에 2문장)
        양면 프린터 사용: 요약이 홀수 쪽이면 빈 면, 노트가 홀수 쪽이면 빈 면 → 다음 부가 늘 새 종이에서 시작
-       종이·머리글(학원명·날짜·이름)·학생 목록·인쇄 방식은 표지+양식(Prints.kit)의 것을 그대로 씀
+       종이·머리글(학원명·날짜·이름)·인쇄 방식은 표지+양식(Prints.kit)의 것을 그대로 씀
    ========================================================= */
 const Essays = {
   matId: '',              // 지금 보고 있는 교재
   unitOf: {},             // 교재별로 보고 있던 과·강 (교재 id → 단위 id | '__gone')
   sel: new Set(),         // 인쇄 창에서 고른 하위 항목 id (앱을 켜 둔 동안 기억)
-  pick: { mode: 'manual', classId: '', sel: [] },   // 학생 이름: 직접 입력 / 반에서 선택
-  pr: { name: '', date: '', copies: '' },
+  pr: { date: '' },      // 학생 이름 칸은 종이에 빈 줄로 나옴 (학생이 직접 씀)
   set: null,              // { gap(줄 간격 mm), duplex(양면 프린터) } — 이 기기에 저장
   LS: 'mg77_wr_settings2',   // 줄 간격 기본값을 10 → 8mm로 바꾸면서 새 키 (예전 저장값 10mm가 남지 않게)
   _tok: 0,
@@ -370,13 +369,7 @@ const Essays = {
           <p class="pr-hint">표지+양식의 학원명과 같은 값이에요.</p>
           <label class="pr-fld"><span>날짜 (선택)</span>
             <div class="pr-inline"><input type="date" data-wp-date value="${esc(this.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-wa="wp-date-clear">지우기</button></div></label>
-          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요.</p></div>
-        <div class="pr-sec"><h2>학생 이름</h2>
-          <div class="pr-nm-mode" role="radiogroup" aria-label="학생 이름 넣는 방식">
-            <label class="chk"><input type="radio" name="wp-nm-mode" value="manual" ${this.pick.mode === 'class' ? '' : 'checked'}>직접 입력</label>
-            <label class="chk"><input type="radio" name="wp-nm-mode" value="class" ${this.pick.mode === 'class' ? 'checked' : ''}>반에서 선택</label>
-          </div>
-          <div data-wp-nmbody>${this.nmBodyHtml()}</div></div>
+          <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요. 이름 칸은 늘 빈 줄로 나와요.</p></div>
         <div class="pr-sec"><h2>노트</h2>
           <div class="pr-fld"><span>줄 간격</span>
             <div class="pr-range"><input type="range" data-wp-gap min="7" max="12" step="0.5" value="${this.set.gap}" aria-label="줄 간격"><output data-wp-gapout>${this.set.gap.toFixed(1)}mm</output></div></div>
@@ -385,7 +378,7 @@ const Essays = {
           <label class="chk pr-chk"><input type="checkbox" data-wp-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
           <p class="pr-hint" data-wp-dxhint>${this.dxHint()}</p>
           <div class="pr-print" style="margin-top:10px">
-            <button type="button" class="btn primary" data-wa="wp-print" data-wp-printbtn>${this.printLabel()}</button>
+            <button type="button" class="btn primary" data-wa="wp-print">인쇄 / PDF</button>
           </div>
           <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요. 양면 프린터를 사용할 땐 인쇄창의 <b>양면 인쇄</b>도 켜져 있어야 해요.</div></div>
       </aside>
@@ -401,13 +394,6 @@ const Essays = {
           const box = $('[data-wrsel]', b), top = box.scrollTop;
           box.innerHTML = this.selHtml(); box.scrollTop = top; syncIndet(); upd();
         };
-        const refreshNm = (listToo) => {
-          if (listToo) { const l = $('[data-wp-list]', b); if (l) { const bx = $('.pr-nm-stus', l), t = bx ? bx.scrollTop : 0; l.innerHTML = this.nmListHtml(); const nb = $('.pr-nm-stus', l); if (nb) nb.scrollTop = t; } }
-          const p = $('[data-wp-picked]', b); if (p) p.innerHTML = this.nmPickedHtml();
-          syncIndet();
-          $('[data-wp-printbtn]', b).textContent = this.printLabel();
-          upd();
-        };
         syncIndet();
         b.addEventListener('click', (e) => {
           const chip = e.target.closest('[data-wsg]');
@@ -417,14 +403,12 @@ const Essays = {
           if (a === 'wp-all') { this.printMats().forEach(x => x.gs.forEach(g => this.sel.add(g.id))); refreshSel(); }
           else if (a === 'wp-none') { this.sel.clear(); refreshSel(); }
           else if (a === 'wp-date-clear') { this.pr.date = ''; $('[data-wp-date]', b).value = ''; upd(); }
-          else if (a === 'wp-nm-clear') { this.pick.sel = []; refreshNm(true); }
           else if (a === 'wp-print') this.doPrint(b);
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
           if (t.matches('[data-wp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-wp-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
-          else if (t.matches('[data-wp-name]')) { this.pr.name = t.value; upd(); }
           else if (t.matches('[data-wp-gap]')) {
             this.set.gap = parseFloat(t.value); this.saveSet();
             $('[data-wp-gapout]', b).textContent = this.set.gap.toFixed(1) + 'mm'; upd();
@@ -439,18 +423,6 @@ const Essays = {
           } else if (t.matches('[data-wp-duplex]')) {
             this.set.duplex = t.checked; this.saveSet();
             $('[data-wp-dxhint]', b).textContent = this.dxHint(); upd();
-          } else if (t.matches('[name="wp-nm-mode"]')) {
-            if (!t.checked) return;
-            this.pick.mode = t.value === 'class' ? 'class' : 'manual';
-            $('[data-wp-nmbody]', b).innerHTML = this.nmBodyHtml(); refreshNm(false);
-          } else if (t.matches('[data-wp-class]')) {
-            this.pick.classId = t.value;
-            const l = $('[data-wp-list]', b); if (l) l.innerHTML = '';
-            refreshNm(true);
-          } else if (t.matches('[data-wp-all]')) {
-            this.nmToggle(K.roster(this.pick.classId).map(s => s.id), t.checked); refreshNm(true);
-          } else if (t.matches('[data-wp-stu]')) {
-            this.nmToggle([t.dataset.wpStu], t.checked); refreshNm(true);
           }
         });
         this.prevBuild(b, md);
@@ -462,7 +434,6 @@ const Essays = {
   dxHint() {
     return this.set.duplex ? '요약·노트가 각각 홀수 쪽이면 빈 면을 넣어, 노트와 다음 부가 늘 새 종이에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요.';
   },
-  printLabel() { const n = this.pickStudents().length; return this.pick.mode === 'class' ? `인쇄 / PDF (${n}명)` : '인쇄 / PDF'; },
 
   // 범위 고르기: 교재별 체크 + 항목 칩 (교과서·부교재는 과·강별 줄)
   selHtml() {
@@ -480,44 +451,6 @@ const Essays = {
       return `<div class="wx-psm"><label class="chk wx-psmh"><input type="checkbox" data-wsm="${m.id}" ${on === gs.length ? 'checked' : ''}${on && on < gs.length ? ' data-indet' : ''}>
         <span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b>${esc(NP.matName(m))}</b></label>${rows}</div>`;
     }).join('');
-  },
-
-  /* ---------- 학생 이름 (표지+양식과 같은 방식) ---------- */
-  pickStudents() { return this.pick.sel.map(id => Store.get('students', id)).filter(Boolean); },
-  nmBodyHtml() {
-    const K = Prints.kit;
-    if (this.pick.mode !== 'class') return `<label class="pr-fld"><span>학생 이름</span><input type="text" data-wp-name value="${esc(this.pr.name)}" placeholder="비워 두면 빈 줄로 나와요" maxlength="20" autocomplete="off"></label>`;
-    const cls = K.classes();
-    if (this.pick.classId && !cls.some(c => c.id === this.pick.classId)) this.pick.classId = '';
-    return `<label class="pr-fld"><span>반</span>
-        <select data-wp-class><option value="">반을 고르세요</option>
-          ${cls.map(c => `<option value="${esc(c.id)}"${c.id === this.pick.classId ? ' selected' : ''}>${esc(c.name)} (${K.roster(c.id).length}명)</option>`).join('')}</select></label>
-      <div class="pr-nm-list" data-wp-list>${this.nmListHtml()}</div>
-      <div class="pr-nm-picked" data-wp-picked>${this.nmPickedHtml()}</div>
-      <p class="pr-hint">다른 반을 골라도 체크한 학생은 그대로 남아요. 고른 학생마다 한 부씩, 이름만 바뀌어 인쇄돼요.</p>`;
-  },
-  nmListHtml() {
-    if (!this.pick.classId) return '<div class="none">반을 고르면 학생 목록이 나와요.</div>';
-    const ros = Prints.kit.roster(this.pick.classId);
-    if (!ros.length) return '<div class="none">이 반에는 재원생이 없어요.</div>';
-    const on = new Set(this.pick.sel);
-    const all = ros.every(s => on.has(s.id)), some = ros.some(s => on.has(s.id));
-    return `<label class="chk pr-nm-all"><input type="checkbox" data-wp-all ${all ? 'checked' : ''}${!all && some ? ' data-indet' : ''}>반 전체 선택</label>
-      <div class="pr-nm-stus">${ros.map(s => `<label class="chk"><input type="checkbox" data-wp-stu="${esc(s.id)}" ${on.has(s.id) ? 'checked' : ''}>${esc(s.name)}${stTag(s) ? ` <small>${esc(stTag(s))}</small>` : ''}</label>`).join('')}</div>`;
-  },
-  nmPickedHtml() {
-    const list = this.pickStudents();
-    if (!list.length) return '<span class="none">고른 학생: 없음</span>';
-    return `<div class="pr-nm-ph"><b>고른 학생 ${list.length}명</b><button type="button" class="btn sm" data-wa="wp-nm-clear">모두 해제</button></div>
-      <div class="pr-nm-names">${list.map(s => esc(s.name)).join(', ')}</div>`;
-  },
-  nmToggle(ids, on) {
-    const cur = new Set(this.pick.sel);
-    ids.forEach(id => {
-      if (on && !cur.has(id)) { this.pick.sel.push(id); cur.add(id); }
-      else if (!on && cur.has(id)) cur.delete(id);
-    });
-    if (!on) this.pick.sel = this.pick.sel.filter(id => cur.has(id));
   },
 
   /* ---------- 종이 ---------- */
@@ -606,7 +539,7 @@ const Essays = {
     if (this.set.duplex && pg.note.length % 2) out.push(blank);
     return out;
   },
-  // 미리보기: 한 부 (반에서 선택이면 첫 학생 이름)
+  // 미리보기: 한 부 (이름 칸은 빈 줄)
   async prevBuild(b, md) {
     const tok = ++this._tok;
     const pv = $('[data-wrprev]', b), sm = $('[data-wrsum]', b);
@@ -619,11 +552,10 @@ const Essays = {
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
     const pg = await this.paginate(items);
     if (tok !== this._tok || md.closed) return;
-    const nm = this.pick.mode === 'class' ? ((this.pickStudents()[0] || {}).name || '') : this.pr.name;
-    const pages = this.copyPages(pg, nm).filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
+    const pages = this.copyPages(pg, '').filter(p => !p.blank);      // 빈 면은 인쇄할 때만 넣고 미리보기에는 보이지 않음
     sm.textContent = `고른 문장 ${items.length}개 → 요약 ${pg.sum.length}쪽 + 노트 ${pg.note.length}쪽`;
     const K = Prints.kit, s = 0.36;
-    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부${nm ? ` (${esc(nm)})` : ''}</div><div class="wx-pv-grid">${pages.map(p => `<figure class="wx-th">
+    pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부</div><div class="wx-pv-grid">${pages.map(p => `<figure class="wx-th">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
         <figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>`;
   },
@@ -631,17 +563,9 @@ const Essays = {
   async doPrint(b) {
     const items = this.items();
     if (!items.length) { toast('인쇄할 문항·본문을 고르세요.'); return; }
-    let names;
-    if (this.pick.mode === 'class') {
-      const list = this.pickStudents();
-      if (!list.length) { toast('인쇄할 학생을 선택하세요.'); return; }
-      names = list.map(s => s.name);
-    } else {
-      // 직접 입력: 1부만 만들고, 부수는 인쇄창에서 정한다 (프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐)
-      names = [this.pr.name];
-    }
+    // 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다 — 프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐
     const pg = await this.paginate(items);
-    const html = names.map(nm => this.copyPages(pg, nm).map(p => p.html).join('')).join('');
+    const html = this.copyPages(pg, '').map(p => p.html).join('');
     Prints.kit.printPaper(html, `서술형노트_${todayStr()}`, this.PAPER_CSS);
   },
 
