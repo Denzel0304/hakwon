@@ -1,11 +1,11 @@
 /* =========================================================
-   variants.js — 변형 문제 (서술형 · 변형문제)
+   variants.js — 변형 문제 (변형문제 · 제목+동반의어 · 서술형)
    예전 시험+교재 페이지의 서술형·삽입·순서 탭을 따로 뗀 페이지.
-   서술형 탭은 essays.js(Essays), 변형문제 탭은 banks.js(Banks)가 그린다.
+   서술형 탭은 essays.js(Essays), 변형문제 탭은 banks.js(Banks), 제목+동반의어 탭은 notes.js(Notes)가 그린다.
    삽입·순서는 변형문제 탭 안의 유형이 됨 (2026-11-28) — 저장·올리기·종이 모양은 inserts.js · orders.js 것을 그대로 씀
    ========================================================= */
 const Variants = {
-  tab: 'mx',            // 'mx' 변형문제 (banks.js, 처음 보이는 탭) / 'wr' 서술형 (essays.js)
+  tab: 'mx',            // 'mx' 변형문제 (banks.js, 처음 보이는 탭) / 'nt' 제목+동반의어 (notes.js) / 'wr' 서술형 (essays.js)
 
   /* ---------- 탭 줄 고정: 스크롤해도 제목줄 바로 아래에 탭 줄이 남게 (시험+교재와 같은 방식) ---------- */
   stickTabs(main) {
@@ -21,7 +21,7 @@ const Variants = {
   },
   tabsHtml() {
     const t = (k, label, n) => `<button data-xtab="${k}" class="${this.tab === k ? 'active' : ''}">${label}<span class="cnt">${n}</span></button>`;
-    return `<div class="tabs">${t('mx', '변형문제', Banks.count())}${t('wr', '서술형', Essays.count())}</div>`;
+    return `<div class="tabs">${t('mx', '변형문제', Banks.count())}${t('nt', '제목+동반의어', Notes.count())}${t('wr', '서술형', Essays.count())}</div>`;
   },
   tabClick(e) {
     const t = e.target.closest('[data-xtab]'); if (!t) return false;
@@ -37,6 +37,7 @@ const Variants = {
   render(main) {
     queueMicrotask(() => this.stickTabs(main));   // 어느 탭을 그려도 다 그린 뒤 탭 줄 고정 위치를 맞춘다
     if (this.tab === 'wr') { Essays.render(main); return; }
+    if (this.tab === 'nt') { Notes.render(main); return; }
     this.tab = 'mx';
     Banks.render(main);
   },

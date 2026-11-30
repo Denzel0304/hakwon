@@ -1491,6 +1491,18 @@ const Vocas = (() => {
   }
 
   return {
+    // 다른 화면(변형 문제 › 제목+동반의어 › 단어 시험)이 같은 시험지 양식·칸 맞춤·인쇄 방식을 쓰도록 꺼내 둔 것 (로직은 그대로)
+    kit: {
+      ensureCss: () => ensureCss(),
+      testWidths: (book, type) => testWidths(book, type),
+      testPageHTML: (t, name, pageIdx, pages, isKey) => testPageHTML(t, name, pageIdx, pages, isKey),
+      fitHtml: (html) => fitHtml(html),
+      blankPage: () => blankPage(),
+      printPaper: (html, title) => printPaper(html, title),
+      stripPron: (s) => stripPron(s),
+      TEST_PER_PAGE,
+    },
+
     render(main) {
       ensureCss();
       hookDrop();
