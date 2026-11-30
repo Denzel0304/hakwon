@@ -28,7 +28,7 @@
 .sn-scope *, .sn-scope *::before, .sn-scope *::after { box-sizing: border-box; }
 .sn-scope button { font: inherit; color: inherit; cursor: pointer; }
 .sn-num { font-variant-numeric: tabular-nums; }
-#sn-root [hidden], .sn-sheet-backdrop[hidden], .sn-sheet [hidden], .sn-celebrate[hidden] { display: none !important; }
+#sn-root [hidden], .sn-sheet-backdrop[hidden], .sn-sheet [hidden], .sn-celebrate[hidden], .sn-pin-backdrop[hidden] { display: none !important; }
 
 /* ---------- 사이드바 자리: 탭 아래 ~ '동기화됨' 칸 윗선까지만 ---------- */
 #sn-root {
@@ -251,7 +251,40 @@
 .sn-btn.sn-ghost { background: #fff; border: 1px solid var(--sn-line-strong); }
 .sn-btn.sn-ghost:hover { border-color: var(--sn-accent); color: var(--sn-accent-ink); }
 
+/* ---------- 급여 PIN 창 (작은 모달) ---------- */
+.sn-pin-backdrop {
+  position: fixed; inset: 0; z-index: 610;
+  background: rgba(22, 48, 70, .35);
+  display: flex; align-items: center; justify-content: center;
+}
+.sn-pin {
+  width: 248px; background: var(--sn-panel); border-radius: 14px; padding: 20px 20px 18px;
+  box-shadow: 0 18px 48px rgba(22, 48, 70, .25); text-align: center;
+}
+.sn-pin h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--sn-accent-ink); }
+.sn-pin-dots { display: flex; justify-content: center; gap: 14px; margin: 16px 0 4px; }
+.sn-pin-dots i {
+  width: 13px; height: 13px; border-radius: 50%;
+  border: 2px solid var(--sn-line-strong); background: transparent; transition: background .1s, border-color .1s;
+}
+.sn-pin-dots i.sn-on { background: var(--sn-accent); border-color: var(--sn-accent); }
+.sn-pin-err { min-height: 20px; margin: 4px 0 6px; font-size: 13px; color: var(--sn-danger); }
+.sn-pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sn-pin-pad button {
+  height: 46px; border-radius: 10px; border: 1px solid var(--sn-line);
+  background: var(--sn-accent-soft); font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.sn-pin-pad button:hover { border-color: var(--sn-accent); }
+.sn-pin-pad button:active { background: var(--sn-line); }
+.sn-pin-pad button.sn-pin-sub { background: transparent; font-size: 14px; font-weight: 600; color: var(--sn-muted); }
+.sn-pin.sn-shake { animation: sn-pin-shake .38s; }
+@keyframes sn-pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sn-wave, .sn-bubble, .sn-stream, .sn-remain-val.sn-beat,
-  .sn-vessel.sn-glow svg, .sn-vessel.sn-pulse svg, .sn-vessel.sn-cheer svg { animation: none !important; }
+  .sn-vessel.sn-glow svg, .sn-vessel.sn-pulse svg, .sn-vessel.sn-cheer svg, .sn-pin.sn-shake { animation: none !important; }
 }

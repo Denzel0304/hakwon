@@ -112,7 +112,8 @@ const Students = {
     const bulkActs = this.tab === 'active' ? [['transfer', '반이동'], ['pause', '휴원'], ['leave', '퇴원'], ['graduate', '졸업']]
       : this.tab === 'pause' ? [['transfer', '반이동'], ['leave', '퇴원'], ['graduate', '졸업']] : [];
 
-    let h = `<div class="page-narrow"><div class="page-head"><h1>학생</h1><button class="btn primary" data-a="add">+ 학생 등록</button><button class="btn" data-a="gimport">구글 연락처 가져오기</button></div>
+    // 제목줄·탭·검색줄·선택 버튼줄을 st-stick 한 덩어리로 묶어 스크롤해도 위에 고정
+    let h = `<div class="page-narrow"><div class="st-stick" data-ststick><div class="page-head"><h1>학생</h1><button class="btn primary" data-a="add">+ 학생 등록</button><button class="btn" data-a="gimport">구글 연락처 가져오기</button></div>
       <div class="tabs">${['active', 'transfer', 'pause', 'left'].map(t => `<button data-tab="${t}" class="${this.tab === t ? 'active' : ''}">${t === 'left' ? '퇴원·졸업' : t === 'transfer' ? '반이동' : STATUS_LABEL[t]}<span class="cnt">${counts[t] || 0}</span></button>`).join('')}</div>
       <div class="toolbar">
         <input type="search" data-q placeholder="이름, 학교, 연락처, 메모 검색" value="${esc(this.q)}" style="width:280px">
@@ -122,12 +123,12 @@ const Students = {
       <div class="bulk-bar${this.sel.size ? '' : ' off'}" data-bulkbar><b data-selcnt>${this.sel.size}명 선택</b>
         ${this.tab === 'active' ? `<button class="btn sm" data-bulk="ctsave" ${this.sel.size ? '' : 'disabled'}>연락처 저장</button>` : ''}
         ${bulkActs.map(([a, t]) => `<button class="btn sm" data-bulk="${a}" ${this.sel.size ? '' : 'disabled'}>선택 ${t}</button>`).join('')}
-        <button class="btn sm danger" data-bulk="delete" ${this.sel.size ? '' : 'disabled'}>선택 삭제</button><span style="flex:1"></span><button class="btn sm" data-bulk="clear" ${this.sel.size ? '' : 'disabled'}>선택 해제</button></div>`;
+        <button class="btn sm danger" data-bulk="delete" ${this.sel.size ? '' : 'disabled'}>선택 삭제</button><span style="flex:1"></span><button class="btn sm" data-bulk="clear" ${this.sel.size ? '' : 'disabled'}>선택 해제</button></div></div>`;
     if (!list.length) {
       h += `<div class="panel"><div class="empty">${all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다. 오른쪽 위 “학생 등록”으로 시작하세요.'}</div></div>`;
     } else {
       const allOn = list.every(s => this.sel.has(s.id));
-      h += `<div class="tbl-wrap"><table class="tbl compact"><thead><tr>
+      h += `<div class="tbl-wrap st-tbl"><table class="tbl compact"><thead><tr>
         <th class="chk-th"><label class="chk-hit" title="전체 선택"><input type="checkbox" data-chkall ${allOn ? 'checked' : ''}></label></th>${this.sortTh('name', '이름')}${this.sortTh('school', '학교·학년')}${this.tab === 'active' ? this.sortTh('cls', '수강반') : '<th>상태</th>'}<th>학생 연락처</th><th>부모님 연락처</th>${this.sortTh('join', '등록일')}</tr></thead><tbody>`;
       list.forEach(s => {
         const third = this.tab === 'active'
@@ -147,6 +148,16 @@ const Students = {
     h += '</div>';
     main.innerHTML = h;
     { const ca = $('[data-chkall]', main); if (ca) ca.indeterminate = this.sel.size > 0 && !ca.checked; }
+    // 고정된 윗부분 높이를 --st-h 로 넘겨 표 열 제목이 바로 그 아래에 붙어 고정되게 한다 (창 폭이 바뀌어 버튼줄이 접혀도 따라감)
+    {
+      if (this._stRO) { this._stRO.disconnect(); this._stRO = null; }
+      const stick = $('[data-ststick]', main);
+      if (stick) {
+        const setH = () => main.style.setProperty('--st-h', stick.offsetHeight + 'px');
+        setH();
+        if (window.ResizeObserver) { this._stRO = new ResizeObserver(setH); this._stRO.observe(stick); }
+      }
+    }
     main.onclick = (e) => {
       if (e.target.closest('.chk-hit')) return;          // 체크박스 칸은 학생 창을 열지 않음
       const bk = e.target.closest('[data-bulk]');

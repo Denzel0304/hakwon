@@ -235,6 +235,26 @@ body.app-on #mg-app { display: flex; }
 .bulk-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: -6px 0 10px; padding: 6px 10px; background: var(--tint); border: 1px solid var(--line); border-radius: 8px; }
 .bulk-bar.off > b { color: var(--ink-mute); font-weight: 600; }
 .bulk-bar > b { margin-right: 6px; font-size: 13.5px; }
+/* 학생 목록: 제목줄 + 탭 + 검색줄 + 선택 버튼줄을 한 덩어리(st-stick)로 위에 고정하고, 표 열 제목은 그 바로 아래에 고정
+   (top/margin-top/padding-top -26px/26px 은 위 .page-head 고정과 같은 방식) --st-h = 고정 덩어리 높이 (students.js 에서 넣음) */
+#main > .page-narrow > .st-stick {
+  position: sticky; top: -26px; z-index: 20;
+  margin-top: -26px; padding-top: 26px; padding-bottom: 10px;
+  background: var(--bg);
+  /* 창이 좁아 표가 오른쪽으로 넘칠 때도 넘친 줄이 고정 영역 옆으로 비치지 않게 배경을 오른쪽으로 늘림 */
+  box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax 0 0);
+}
+.st-stick > .page-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.st-stick > .bulk-bar { margin-bottom: 0; }
+#main .tbl-wrap.st-tbl { overflow: visible; }   /* 가로 스크롤 상자가 있으면 열 제목 고정이 안 되므로 풀어 둠 */
+#main .st-tbl .tbl thead th {
+  position: sticky; top: calc(var(--st-h, 0px) - 26px); z-index: 2;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+#main .st-tbl .tbl thead th:first-child { border-top-left-radius: 10px; }
+#main .st-tbl .tbl thead th:last-child { border-top-right-radius: 10px; }
+#main .st-tbl .tbl tbody tr:last-child td:first-child { border-bottom-left-radius: 10px; }
+#main .st-tbl .tbl tbody tr:last-child td:last-child { border-bottom-right-radius: 10px; }
 .tbl th.chk-th, .tbl td.chk-td { width: 30px; padding-left: 4px; padding-right: 0; text-align: center; }
 .chk-hit { display: flex; justify-content: center; align-items: center; cursor: pointer; padding: 2px 0; margin: 0; }
 .chk-hit input { margin: 0; cursor: pointer; }

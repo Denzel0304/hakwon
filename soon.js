@@ -267,7 +267,7 @@
   /* ===== 상태 ===== */
   let settings = loadSettings();
   let mode = loadMode();
-  if (mode === 'pay' && !settings.salary.on) mode = 'beer';
+  if (mode === 'pay') mode = 'beer';   // 급여는 누를 때마다 PIN 확인 → 다시 열 때는 맥주로 시작 (급여 화면이 바로 보이지 않게)
   let lastState = null;
   let lastP = null;
   let lastDay = null;
@@ -641,13 +641,93 @@
   // 축하 화면은 클릭을 막지 않는다 → 축포가 터지는 동안에도 누른 탭·버튼·입력이 그대로 동작하고, 축포는 끝까지 이어진다 (뒤로가기로만 닫힘)
   els.celebrate.style.pointerEvents = 'none';
 
+  /* ===== 급여 탭 PIN (하드코딩, 급여 탭을 누를 때마다 매번 확인) ===== */
+  const PAY_PIN = '9583';
+  const PIN = document.createElement('div');
+  PIN.className = 'sn-pin-backdrop sn-scope';
+  PIN.hidden = true;
+  PIN.innerHTML = `
+  <div class="sn-pin" role="dialog" aria-modal="true" aria-labelledby="sn-pinTitle">
+    <h2 id="sn-pinTitle">급여 비밀번호</h2>
+    <div class="sn-pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="sn-pin-err" id="sn-pinErr" role="alert"></p>
+    <div class="sn-pin-pad">
+      ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-pin="${n}">${n}</button>`).join('')}
+      <button type="button" class="sn-pin-sub" data-pin="cancel">취소</button>
+      <button type="button" data-pin="0">0</button>
+      <button type="button" class="sn-pin-sub" data-pin="back" aria-label="한 글자 지우기">←</button>
+    </div>
+  </div>`;
+  document.body.appendChild(PIN);
+  const pinBox = PIN.querySelector('.sn-pin');
+  let pinBuf = '', pinOnOk = null, pinLock = false;
+
+  function pinDraw() {
+    PIN.querySelectorAll('.sn-pin-dots i').forEach((d, i) => d.classList.toggle('sn-on', i < pinBuf.length));
+  }
+  function openPin(onOk) {
+    pinBuf = ''; pinOnOk = onOk; pinLock = false;
+    $('pinErr').textContent = '';
+    pinDraw();
+    PIN.hidden = false;
+    BackGuard.add(closePin);   // 뒤로가기 → PIN 창 닫기
+    PIN.querySelector('[data-pin="5"]').focus();
+  }
+  function closePin() {
+    PIN.hidden = true;
+    BackGuard.remove(closePin);
+    pinBuf = ''; pinOnOk = null; pinLock = false;
+  }
+  function pinPress(k) {
+    if (k === 'cancel') { closePin(); return; }
+    if (pinLock) return;
+    if (k === 'back') { pinBuf = pinBuf.slice(0, -1); $('pinErr').textContent = ''; pinDraw(); return; }
+    if (!/^\d$/.test(k) || pinBuf.length >= 4) return;
+    pinBuf += k;
+    $('pinErr').textContent = '';
+    pinDraw();
+    if (pinBuf.length < 4) return;
+    if (pinBuf === PAY_PIN) {
+      const ok = pinOnOk;
+      closePin();
+      if (ok) ok();
+      return;
+    }
+    // 틀림 → 흔들고 잠깐 뒤 비움 (못 맞추면 급여는 열리지 않음)
+    pinLock = true;
+    $('pinErr').textContent = '비밀번호가 틀렸어요';
+    pinBox.classList.remove('sn-shake');
+    void pinBox.offsetWidth;
+    pinBox.classList.add('sn-shake');
+    setTimeout(() => { if (PIN.hidden) return; pinBuf = ''; pinLock = false; pinDraw(); }, 450);
+  }
+  PIN.addEventListener('click', e => {
+    if (e.target === PIN) { closePin(); return; }
+    const b = e.target.closest('[data-pin]');
+    if (b) pinPress(b.dataset.pin);
+  });
+  // PIN 창이 열려 있는 동안 키보드: 숫자·백스페이스·Esc 만 받고, 다른 단축키로는 넘기지 않음
+  window.addEventListener('keydown', e => {
+    if (PIN.hidden) return;
+    if (/^\d$/.test(e.key)) pinPress(e.key);
+    else if (e.key === 'Backspace') pinPress('back');
+    else if (e.key === 'Escape') pinPress('cancel');
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
   /* ===== 모드 전환 ===== */
   document.querySelectorAll('#sn-root .sn-modes button').forEach(b => {
     b.addEventListener('click', () => {
-      mode = b.dataset.mode;
-      storeMode(mode);
-      applyMode();
-      tick();
+      const go = () => {
+        mode = b.dataset.mode;
+        storeMode(mode);
+        applyMode();
+        tick();
+      };
+      if (b.dataset.mode === 'pay' && mode !== 'pay') { openPin(go); return; }   // 급여는 PIN 을 맞혀야만 보임
+      go();
     });
   });
 
