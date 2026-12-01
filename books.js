@@ -255,7 +255,7 @@ const Books = {
   },
 
   headHtml() {
-    return `<div class="page-head"><h1>교재</h1>${this.view === 'student' ? '<button type="button" class="btn sm" data-a="cfg" title="반마다 교재를 관리하지 않는 영역(독해·문법·듣기·단어)을 고릅니다">⚙ 설정</button>' : ''}<button class="btn primary" data-a="add">+ 교재 등록</button></div>
+    return `<div class="page-head"><h1>교재</h1><button class="btn primary" data-a="add">+ 교재 등록</button>${this.view === 'student' ? '<button type="button" class="btn sm" data-a="cfg" title="반마다 교재를 관리하지 않는 영역(독해·문법·듣기·단어)을 고릅니다">⚙ 설정</button>' : ''}</div>
       <div class="tabs"><button data-view="student" class="${this.view === 'student' ? 'active' : ''}">학생별</button><button data-view="book" class="${this.view === 'book' ? 'active' : ''}">교재별<span class="cnt">${NP.genMats().length}</span></button></div>`;
   },
 
