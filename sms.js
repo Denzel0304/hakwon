@@ -157,12 +157,11 @@ const SmsPage = {
           <button class="btn sm" data-a="tplsave">현재 내용 저장</button>
           <button class="btn sm danger" data-a="tpldel" ${this.tplId ? '' : 'disabled'}>삭제</button>
         </div>
-        <div class="sx7-row"><span class="soft small sx7-lb">순서 발송</span><span id="sx7-seq" class="sx7-seqw">${this.seqHtml(tpls)}</span></div>
+        <div class="sx7-row sx7-seqrow"><span class="soft small sx7-lb">순서 발송</span><span id="sx7-seq" class="sx7-seqw">${this.seqHtml(tpls)}</span></div>
         <div class="sx7-row"><span class="soft small sx7-lb">자동 넣기</span>
           ${this.TOKENS.map(t => `<button class="btn sm" data-ins="${t}">${t}</button>` + (t === '{이름}' ? `<button class="btn sm" data-ins="${esc(this.ACADEMY)}" title="${esc(this.ACADEMY)}">{학원}</button>` : '')).join('')}
         </div>
-        <div id="sx7-seqnote">${this.seqNote()}</div>
-        <textarea data-text rows="9" placeholder="보낼 내용을 입력하세요. {이름} 등은 학생마다 바뀌어 들어갑니다.">${esc(this.text)}</textarea>
+        <textarea data-text rows="9" class="${this.seq.length ? 'sx7-off' : ''}" placeholder="보낼 내용을 입력하세요. {이름} 등은 학생마다 바뀌어 들어갑니다.">${esc(this.text)}</textarea>
         <div class="small soft" id="sx7-cnt" style="margin-top:4px">${this.cntHtml()}</div>
         <p class="small muted" style="margin:6px 0 0">{이름} 성 뺀 이름 · 조사는 자동으로 맞춤 ({이름}를 → 윤성이를 / 윤수를) · {반} 다니는 반 이름</p>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
@@ -202,6 +201,7 @@ const SmsPage = {
   },
 
   cntHtml() {
+    if (this.seq.length) return `<span class="sx7-seqmsg">순서 발송: 고른 템플릿 ${this.seq.length}개를 차례로 보냅니다${this.seq.length > 1 ? ` (템플릿 사이 ${this.ROUND_GAP / 1000}초)` : ''} · 아래 입력 내용은 보내지 않습니다</span>`;
     const t = this.text;
     if (!t.trim()) return '글자 수 0';
     const b = this.bytes(t), p = this.parts(t);
@@ -210,23 +210,23 @@ const SmsPage = {
       (p > 1 ? ' <span class="sx7-warn">· 한글 약 45자를 넘으면 여러 통으로 나뉘어 도착할 수 있습니다</span>' : '');
   },
 
-  // 순서 발송 칩: 누른 순서대로 번호 · 다시 누르면 빠지고 뒤 번호가 당겨짐
-  seqHtml(tpls) {
-    tpls = tpls || this.tpls();
-    if (!tpls.length) return '<span class="small muted">저장한 템플릿이 없습니다</span>';
-    return tpls.map(t => {
-      const i = this.seq.indexOf(t.id);
-      return `<button type="button" class="sx7-tc${i >= 0 ? ' on' : ''}" data-seq="${t.id}" title="${i >= 0 ? '누르면 순서에서 뺍니다' : `누르면 ${this.seq.length + 1}번째로 보냅니다`}">${i >= 0 ? `<i>${i + 1}</i>` : ''}${esc(t.name)}</button>`;
-    }).join('') + (this.seq.length ? '<button type="button" class="btn sm ghost" data-a="seqclr">순서 해제</button>' : '');
+  // 템플릿 순서 고르기 (보내기 탭 · 신규생 탭 같이 씀): 드롭다운에서 고르면 오른쪽 목록 끝에 ① ② … 로 붙음 · ✕로 빼면 뒤 번호가 당겨짐
+  //   목록은 한 줄로만 (넘치면 가로로 밀어 봄) → 몇 개를 넣어도 줄 높이가 바뀌지 않음
+  //   ids: 고른 순서 · tpls: 전체 템플릿 · addAttr: 드롭다운 data 속성(값 포함) · delAttr(id): 빼기 단추 data 속성 · empty: 아무것도 안 골랐을 때 글
+  seqPick(ids, tpls, addAttr, delAttr, empty) {
+    if (!tpls.length) return '<span class="small muted">저장한 템플릿이 없습니다 (보내기 탭에서 템플릿을 저장하세요)</span>';
+    const rest = tpls.filter(t => !ids.includes(t.id));
+    const sel = `<select ${addAttr} class="sx7-seqsel" ${rest.length ? '' : 'disabled'}><option value="">${rest.length ? '+ 템플릿 추가' : '모두 추가함'}</option>${rest.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>`;
+    const list = ids.map(id => Store.get('meta', id)).filter(Boolean).map((t, i) => `${i ? '<span class="sx7-arw">→</span>' : ''}<span class="sx7-pill" title="${esc(t.name)}"><i>${i + 1}</i><span class="sx7-pn">${esc(t.name)}</span><button type="button" ${delAttr(t.id)} aria-label="빼기" title="순서에서 빼기">✕</button></span>`).join('');
+    return sel + `<span class="sx7-seql">${list || `<span class="small muted">${empty}</span>`}</span>`;
   },
-  seqNote() {
-    if (!this.seq.length) return '';
-    const names = this.seq.map(id => Store.get('meta', id)).filter(Boolean).map((t, i) => `${i + 1}. ${esc(t.name)}`).join(' → ');
-    return `<div class="sx7-seqnote small">순서 발송: <b>${names}</b>${this.seq.length > 1 ? ` (템플릿 사이 ${this.ROUND_GAP / 1000}초 간격)` : ''}<br>아래 입력칸 내용은 보내지 않습니다.</div>`;
+  seqHtml(tpls) {
+    return this.seqPick(this.seq, tpls || this.tpls(), 'data-seqadd', id => `data-seqdel="${id}"`, '고르지 않으면 아래 입력 내용을 보냅니다');
   },
   paintSeq(main) {
     const a = $('#sx7-seq', main); if (a) a.innerHTML = this.seqHtml();
-    const b = $('#sx7-seqnote', main); if (b) b.innerHTML = this.seqNote();
+    const ta = $('[data-text]', main); if (ta) ta.classList.toggle('sx7-off', !!this.seq.length);
+    const c = $('#sx7-cnt', main); if (c) c.innerHTML = this.cntHtml();
   },
 
   paintList(main) {
@@ -584,8 +584,8 @@ const SmsPage = {
       const tb = e.target.closest('[data-tab]');
       if (tb) { this.tab = tb.dataset.tab; NewStu.step = ''; App.render(); return; }
 
-      const sq = e.target.closest('[data-seq]');
-      if (sq) { const id = sq.dataset.seq, i = this.seq.indexOf(id); if (i >= 0) this.seq.splice(i, 1); else this.seq.push(id); this.paintSeq(main); return; }
+      const sq = e.target.closest('[data-seqdel]');
+      if (sq) { const i = this.seq.indexOf(sq.dataset.seqdel); if (i >= 0) this.seq.splice(i, 1); this.paintSeq(main); return; }
 
       const un = e.target.closest('[data-unsel]');
       if (un) { e.preventDefault(); this.sel.delete(un.dataset.unsel); const cb = $(`[data-sid="${un.dataset.unsel}"]`, main); if (cb) cb.checked = false; this.paintSel(main); return; }
@@ -622,8 +622,7 @@ const SmsPage = {
         if (ta) { ta.value = ''; ta.focus(); }
         this.text = '';
         const cnt = $('#sx7-cnt', main); if (cnt) cnt.innerHTML = this.cntHtml();
-      } else if (k === 'seqclr') { this.seq = []; this.paintSeq(main); }
-      else if (k === 'preview') this.preview();
+      } else if (k === 'preview') this.preview();
       else if (k === 'tplsave') this.saveTpl();
       else if (k === 'tpldel') this.delTpl();
       else if (k === 'reload') this.loadLog(false);
@@ -636,6 +635,7 @@ const SmsPage = {
       else if (t.matches('[data-clssel]')) { this.cls = t.value; this.paintList(main); }
       else if (t.matches('[data-to]')) this.to = t.dataset.to;
       else if (t.matches('[data-tpl]')) this.loadTpl(t.value);
+      else if (t.matches('[data-seqadd]')) { if (t.value && !this.seq.includes(t.value)) this.seq.push(t.value); this.paintSeq(main); }
       else if (t.matches('[data-gsel]')) { if (t.checked) this.del.add(t.dataset.gsel); else this.del.delete(t.dataset.gsel); this.paintDel(main); }
       else if (t.matches('[data-gall]')) {
         const on = t.checked;
@@ -961,12 +961,8 @@ const NewStu = {
   },
   html() {
     const cfg = this.cfg(), tpls = SmsPage.tpls(), today = todayStr();
-    // 템플릿 칩: 누른 순서대로 번호 → 그 순서로 보냄 (다시 누르면 빠지고 뒤 번호가 당겨짐)
-    const tsel = (key) => {
-      const ids = this.tplIds(key, cfg);
-      if (!tpls.length) return '<span class="small muted">저장한 템플릿이 없습니다</span>';
-      return `<span class="sx7-seqw">${tpls.map(t => { const i = ids.indexOf(t.id); return `<button type="button" class="sx7-tc${i >= 0 ? ' on' : ''}" data-nwtpl="${key}|${t.id}" title="${i >= 0 ? '누르면 빠집니다' : `누르면 ${ids.length + 1}번째로 보냅니다`}">${i >= 0 ? `<i>${i + 1}</i>` : ''}${esc(t.name)}</button>`; }).join('')}</span>`;
-    };
+    // 템플릿: 드롭다운에서 고른 순서대로 오른쪽에 ① ② … → 그 순서로 보냄 (보내기 탭 순서 발송과 같은 모양)
+    const tsel = (key) => `<span class="sx7-seqw">${SmsPage.seqPick(this.tplIds(key, cfg), tpls, `data-nwtpladd="${key}"`, id => `data-nwtpldel="${key}|${id}"`, '템플릿을 고르세요')}</span>`;
     const classes = SmsPage.activeClasses();
     if (this.cls && !classes.some(c => c.id === this.cls)) this.cls = '';
     const gs = this.groups();
@@ -1130,10 +1126,10 @@ const NewStu = {
       const tb = e.target.closest('[data-tab]');
       if (tb) { SmsPage.tab = tb.dataset.tab; this.step = ''; App.render(); return; }
       if (e.target.closest('[data-nwa="cfg"]')) { this.cfgDlg(); return; }
-      const tp = e.target.closest('[data-nwtpl]');
-      if (tp) {                                                 // 템플릿 칩: 누른 순서대로 보낼 목록에 넣고 빼기 (바로 저장)
-        const [key, id] = tp.dataset.nwtpl.split('|'), ids = this.tplIds(key), i = ids.indexOf(id);
-        if (i >= 0) ids.splice(i, 1); else ids.push(id);
+      const tp = e.target.closest('[data-nwtpldel]');
+      if (tp) {                                                 // 템플릿 순서에서 빼기 (바로 저장)
+        const [key, id] = tp.dataset.nwtpldel.split('|'), ids = this.tplIds(key), i = ids.indexOf(id);
+        if (i >= 0) ids.splice(i, 1);
         this.setCfg({ [key]: ids, updatedAt: new Date().toISOString() });
         toast('설정을 저장했습니다');
         App.render();
@@ -1164,6 +1160,13 @@ const NewStu = {
       else if (t.matches('[data-nwall]')) {
         const g = this.groups().find(x => x.c.id === t.dataset.nwall);
         if (g) g.list.forEach(s => { if (t.checked) this.sel.add(s.id); else this.sel.delete(s.id); });
+        App.render();
+      }
+      else if (t.matches('[data-nwtpladd]')) {                 // 템플릿 순서 끝에 넣기 (바로 저장)
+        const key = t.dataset.nwtpladd, ids = this.tplIds(key);
+        if (t.value && !ids.includes(t.value)) ids.push(t.value);
+        this.setCfg({ [key]: ids, updatedAt: new Date().toISOString() });
+        toast('설정을 저장했습니다');
         App.render();
       }
       else if (t.matches('[data-nwcls]')) { this.cls = t.value; App.render(); }
@@ -1201,7 +1204,7 @@ const NewStu = {
 .sx7-grid { align-items: stretch; }
 .sx7-compose { display: flex; flex-direction: column; }
 .sx7-compose textarea[data-text] { flex: 1 1 auto; }
-.sx7-list { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; }
+.sx7-list { height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; }
 .sx7-st { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px dashed var(--line); cursor: pointer; user-select: none; }
 .sx7-st:last-child { border-bottom: 0; }
 .sx7-st:hover { background: var(--accent-soft); }
@@ -1211,22 +1214,30 @@ const NewStu = {
 .sx7-ph { display: flex; flex-direction: column; align-items: flex-end; color: var(--ink-soft); white-space: nowrap; }
 .sx7-no { color: var(--danger); }
 .sx7-warn { color: var(--warn); }
-.sx7-selbox { margin-top: 10px; }
+.sx7-selbox { margin-top: 10px; height: 150px; display: flex; flex-direction: column; }   /* 선택한 학생 수와 상관없이 높이 고정 → 오른쪽 입력칸 크기도 그대로 */
 .sx7-clsbar { display: flex; align-items: center; margin-bottom: 10px; }
 .sx7-clsbar select { min-width: 240px; }
 .sx7-selhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.sx7-tags { display: flex; flex-wrap: wrap; gap: 5px; max-height: 110px; overflow-y: auto; }
+.sx7-tags { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
 .sx7-tagx { display: inline-flex; align-items: center; gap: 2px; background: var(--accent-soft); color: var(--accent-ink); border-radius: 12px; padding: 1px 4px 1px 10px; font-size: 13px; }
 .sx7-tagx button { border: 0; background: transparent; color: var(--ink-mute); font-size: 11px; padding: 2px 5px; border-radius: 8px; }
 .sx7-tagx button:hover { background: var(--danger-soft); color: var(--danger); }
 .sx7-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .sx7-lb { width: 64px; flex: none; }
-.sx7-seqw { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0; }
-.sx7-tc { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-strong, var(--line)); background: var(--surface); color: var(--ink-soft); border-radius: 999px; padding: 2px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
-.sx7-tc:hover { border-color: var(--accent); }
-.sx7-tc.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; padding-left: 4px; }
-.sx7-tc i, .sx7-seqs i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
-.sx7-seqnote { background: var(--accent-soft); color: var(--accent-ink); border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.sx7-seqrow { flex-wrap: nowrap; }
+.sx7-seqw { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 38px; }   /* 한 줄 고정 높이 */
+.sx7-seqsel { flex: none; width: 150px; }
+.sx7-seql { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
+.sx7-pill { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 180px; height: 26px; padding: 0 2px 0 3px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+.sx7-pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sx7-pill button { flex: none; border: 0; background: transparent; color: var(--ink-mute); font-size: 11px; width: 20px; height: 20px; border-radius: 50%; padding: 0; cursor: pointer; }
+.sx7-pill button:hover { background: var(--danger-soft); color: var(--danger); }
+.sx7-arw { flex: none; color: var(--ink-mute); font-size: 12px; }
+.sx7-off { opacity: .45; }
+body.m-body .sx7-seqrow { flex-wrap: wrap; }                                  /* 모바일: 이름표는 위 줄, 드롭다운 + 목록은 아래 한 줄 */
+body.m-body .sx7-seqw .sx7-seqsel { flex: none; flex-basis: auto; width: 130px; }
+.sx7-seqmsg { color: var(--accent-ink); font-weight: 600; }
+.sx7-pill i, .sx7-seqs i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
 .sx7-seqs { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
 .sx7-seqs i { margin-top: 2px; }
 .sx7-miss { max-height: 120px; overflow-y: auto; background: var(--danger-soft); border-radius: 6px; padding: 6px 10px; }
@@ -1248,6 +1259,7 @@ const NewStu = {
 .nw-cfg { margin-bottom: 12px; }
 .nw-cfg-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .nw-cfg-r + .nw-cfg-r { margin-top: 6px; }
+.nw-cfg-r .sx7-seqw { max-width: 760px; }
 .nw-cfg-lb { flex: none; width: 118px; }
 .nw-selbar { margin: 0; }
 .nw-seg button { padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
