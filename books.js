@@ -291,12 +291,6 @@ const Books = {
     const shownN = grps.reduce((n, g) => n + g.list.length, 0);
     let h = `<div class="page-narrow">${this.headHtml()}
       <div class="toolbar">
-        <input type="search" data-bks="q" placeholder="학생 이름, 학교 검색" value="${esc(this.q)}" style="width:190px">
-        <input type="search" data-bks="bq" placeholder="교재 이름 검색" value="${esc(this.bq)}" style="width:170px">
-        <select data-f="st">${[['active', '재원'], ['transfer', '반이동'], ['pause', '휴원'], ['left', '퇴원·졸업'], ['all', '전체 학생']].map(([k, t]) => `<option value="${k}" ${this.st === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <select data-f="cls"><option value="">전체 반</option>${clsList.map(c => `<option value="${c.id}" ${this.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-        <select data-f="grade">${gradeOptions(this.grade, '전체 학년')}</select>
-        <select data-f="flt">${[['', '모든 학생'], ['none', '진행 교재 없음'], ['over', '예정일 지난 교재']].map(([k, t]) => `<option value="${k}" ${this.flt === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <span class="muted small">${shownN}명</span>
       </div>`;
     if (!shownN) {
@@ -357,9 +351,6 @@ const Books = {
       .filter(m => !bq || String(m.name || '').toLowerCase().includes(bq));
     let h = `<div class="page-narrow">${this.headHtml()}
       <div class="toolbar">
-        <input type="search" data-bks="bq" placeholder="교재 이름 검색" value="${esc(this.bq)}" style="width:200px">
-        <select data-f="cat"><option value="">전체 분류</option>${BOOK_CATS.map(c => `<option value="${c}" ${this.cat === c ? 'selected' : ''}>${BOOK_CAT[c]}</option>`).join('')}<option value="none" ${this.cat === 'none' ? 'selected' : ''}>미분류</option></select>
-        <span class="muted small">${list.length}개 · 교재는 시험+교재 › 일반 교재에서 등록·수정합니다</span>
         <span style="flex:1"></span><button class="btn sm" data-a="gomat">일반 교재 관리</button>
       </div>`;
     if (!list.length) {
