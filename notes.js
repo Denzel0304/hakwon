@@ -34,7 +34,7 @@ const Notes = {
   set: null,              // { duplex, answer } — 이 기기에 저장
   LS: 'mg77_nt_settings',
   // 단어 시험 조건
-  wt: { types: new Set(['ek']), src: new Set(['ul', 'wd']), n: '' },   // n '' = 출제할 수 있는 단어 전체
+  wt: { types: new Set(['ek']), src: new Set(['ul', 'wd']), n: '', order: 'rand', cls: '', school: '' },   // n '' = 출제할 수 있는 단어 전체 · order: rand(무작위) | seq(문항 번호 순서대로 — 암기장용) · school: 시험지 '학교' 칸 (cls: 고른 반)
   seed: 1,
   availN: 0,              // 지금 범위·유형에서 출제할 수 있는 단어 수 (문항 수 칸을 비워 두면 이만큼)
   _tok: 0,
@@ -520,10 +520,10 @@ const Notes = {
   cands(p) {
     const S = this.wt.src, out = { ek: [], syn: [], ant: [] };
     const heads = [];
+    if (S.has('wd')) p.words.forEach(x => heads.push({ w: x.w, m: x.ko, syn: x.syn, ant: [] }));   // 주제·제목 단어 → 밑줄 어구 (인쇄 순서와 같게)
     if (S.has('ul')) p.underlines.forEach(u => heads.push({ w: u.head || u.t, m: u.ko, syn: u.syn, ant: u.ant }));
-    if (S.has('wd')) p.words.forEach(x => heads.push({ w: x.w, m: x.ko, syn: x.syn, ant: [] }));
     const ek = heads.map(h => ({ w: h.w, m: h.m }));
-    if (S.has('syn')) [].concat(p.underlines, p.words).forEach(x => x.syn.forEach(s => ek.push({ w: s.w, m: s.ko })));
+    if (S.has('syn')) [].concat(p.words, p.underlines).forEach(x => x.syn.forEach(s => ek.push({ w: s.w, m: s.ko })));
     if (S.has('ant')) p.underlines.forEach(x => x.ant.forEach(s => ek.push({ w: s.w, m: s.ko })));
     const uniq = (l) => { const seen = new Set(); return l.filter(x => { const k = this.wkey(x.w); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
     out.ek = uniq(ek).map(x => ({ w: x.w, q: x.w, a: x.m }));
@@ -531,9 +531,11 @@ const Notes = {
     out.ant = uniq(heads.filter(h => h.ant.length)).map(h => ({ w: h.w, q: `[반] ${h.w} (${h.m})`, a: h.ant.map(s => s.w).join(', ') }));
     return out;
   },
-  // 고른 범위·유형의 모든 문항 → { per:[{ gk, c }], avail(서로 다른 철자 수) }
+  // 고른 범위·유형의 모든 문항 → { per:[{ gk, num, c }], avail(서로 다른 철자 수) }
+  //   문항마다 순서 정보(pi 지문 순서 · ti 유형 순서 · i 지문 안 순서)를 붙여 둠 → '순서대로' 출제에 씀
   pool(list) {
-    const per = list.map(x => ({ gk: x.gk, c: this.cands(x.p) }));
+    const TI = { ek: 0, syn: 1, ant: 2 };
+    const per = list.map((x, pi) => { const c = this.cands(x.p); Object.keys(c).forEach(t => { c[t] = c[t].map((y, i) => Object.assign({}, y, { pi, ti: TI[t], i })); }); return { gk: x.gk, num: x.p.num, c }; });
     const ks = new Set();
     per.forEach(({ c }) => this.WTYPES.forEach(([t]) => { if (this.wt.types.has(t)) c[t].forEach(x => ks.add(this.wkey(x.w))); }));
     return { per, avail: ks.size };
@@ -541,10 +543,22 @@ const Notes = {
   // 한 지문 칩의 숫자 = 그 지문에서 나올 수 있는 문항 수 (지금 고른 유형·단어)
   chipCnt(p) { const c = this.cands(p), ks = new Set(); this.WTYPES.forEach(([t]) => { if (this.wt.types.has(t)) c[t].forEach(x => ks.add(this.wkey(x.w))); }); return ks.size; },
   // 문항 뽑기 (씨앗이 같으면 늘 같은 결과): 유형마다 고르게 → 유형 안에서는 지문마다 고르게 → 시험지 안에서 같은 철자는 한 번만 → 전체 섞기
-  makeItems(per, n, seed) {
+  //   ordered = 순서대로 (암기장용): 지문 번호 순서 → 지문 안에서는 유형·파일 순서. 모두 내면 앞 지문부터 차례로 (같은 철자는 처음 나온 곳에만),
+  //             일부만 내면 위와 같은 방식으로 고르게 뽑은 뒤 순서대로 늘어놓음. 지문마다 첫 문항에 지문 번호 표시(mk)
+  makeItems(per, n, seed, ordered) {
     const rnd = Inserts.rng(seed);
     const sh = (a) => a.map(x => ({ x, r: rnd() })).sort((p, q) => p.r - q.r).map(y => y.x);
     const types = this.WTYPES.map(([t]) => t).filter(t => this.wt.types.has(t));
+    const mark = (arr) => { let last = -1; return arr.map(x => { const o = { q: x.q, a: x.a }; if (x.pi !== last) { o.mk = per[x.pi] ? String(per[x.pi].num) : ''; last = x.pi; } return o; }); };
+    const byOrder = (a, b) => a.pi - b.pi || a.ti - b.ti || a.i - b.i;
+    if (ordered) {
+      const all = [].concat(...per.map(({ c }) => [].concat(...types.map(t => c[t])))).sort(byOrder);
+      const ks = new Set(); all.forEach(x => ks.add(this.wkey(x.w)));
+      if (n >= ks.size) {
+        const used = new Set();
+        return mark(all.filter(x => { const k = this.wkey(x.w); if (used.has(k)) return false; used.add(k); return true; }));
+      }
+    }
     // 유형마다 줄 세우기: 지문 순서를 섞고, 지문마다 섞은 뒤 돌아가며 하나씩
     const queue = {};
     types.forEach(t => {
@@ -566,6 +580,7 @@ const Notes = {
       live = live.filter(ti => queue[types[ti]].length);
       if (!gotN) break;
     }
+    if (ordered) return mark([].concat(...got).sort(byOrder));
     return sh([].concat(...got)).map(x => ({ q: x.q, a: x.a }));
   },
   // 범위 표시: 회차 하나면 "26년10월 모의 20~24, 29번", 여럿이면 "2개 회차 · 25지문"
@@ -605,7 +620,9 @@ const Notes = {
       days: [[1, all.map(x => ({ w: x.q, m: x.a }))]] };
     const cw = V.testWidths(book, 'ek');
     const range = this.rangeText(list, dm);
-    const tests = names.map((name, i) => ({ name, t: { book: title, range, n, type, items: this.makeItems(per, n, this.seed + i * 7919), cw } }));
+    // 동반의어 시험지: 제목 '동반의어 시험' · 첫 칸은 '학교'(반을 고르면 학교·학년, 아니면 직접 입력) · 날짜는 빈칸 · 점수 칸 넓게
+    const info = { lab: '학교', val: this.wt.school, cols: [8, 20, 8, 18, 8, 14, 8, 16] };
+    const tests = names.map((name, i) => ({ name, t: { book: title, range, n, type, label: '동반의어 시험', date: '', info, items: this.makeItems(per, n, this.seed + i * 7919, this.wt.order === 'seq'), cw } }));
     return { tests, avail };
   },
   // 한 학생(또는 한 시험) → 시험지 쪽들 · 정답지 쪽들
@@ -652,8 +669,16 @@ const Notes = {
           <p class="pr-hint">영→한에 낼 단어예요. 동의어·반의어 쓰기는 주제·제목 단어·밑줄 어구 중 고른 것에서 나와요. 시험지 한 장 안에서 같은 철자는 한 번만 나와요.</p></div>
         <div class="pr-sec"><h2>문항 수</h2>
           <div class="pr-inline"><input type="number" data-ntn min="1" step="1" value="${esc(String(this.wt.n))}" style="width:80px" aria-label="문항 수"><span class="small soft" data-ntavail></span></div>
-          <button type="button" class="btn sm" data-nta="w-shuffle" style="margin-top:8px">다시 섞기</button>
+          <div class="pr-inline nt-ord" style="margin-top:8px">
+            <label class="chk"><input type="checkbox" data-ntord="seq" ${this.wt.order === 'seq' ? 'checked' : ''}>순서대로</label>
+            <label class="chk"><input type="checkbox" data-ntord="rand" ${this.wt.order === 'seq' ? '' : 'checked'}>무작위</label>
+            <button type="button" class="btn sm" data-nta="w-shuffle" ${this.wt.order === 'seq' ? 'disabled' : ''}>다시 섞기</button></div>
+          <p class="pr-hint">순서대로: 지문 번호 순서로 나오고, 지문마다 첫 단어 칸에 지문 번호가 붙어요 (암기장용). 무작위: 섞어서 나와요 (시험용).</p>
           <p class="pr-hint">비워 두면 출제할 수 있는 단어 전체를 내요. 칸을 누르고 바로 숫자를 치면 바뀌어요. 지문마다 고르게 뽑아요. 인쇄하는 시험지는 모두 같아요.</p></div>
+        <div class="pr-sec"><h2>학교</h2>
+          <select data-ntcls style="width:100%;margin-bottom:6px"><option value="">반 선택 안 함 (직접 입력)</option>${Classes.sorted(Store.all('classes').filter(c => c.active !== false)).map(c => `<option value="${c.id}" ${this.wt.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+          <input type="text" data-ntsch value="${esc(this.wt.school)}" maxlength="30" placeholder="직접 입력 (예: 금천고2)" style="width:100%" autocomplete="off">
+          <p class="pr-hint">반을 고르면 그 반 학생들의 학교·학년이 들어가요. 고친 글이 그대로 시험지 '학교' 칸에 나와요.</p></div>
         ${this.outputSecHtml(dxHint(), `<label class="chk pr-chk"><input type="checkbox" data-ntans ${this.set.answer ? 'checked' : ''}>정답지 함께 출력</label>`)}
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-ntsum></p><div data-ntpv></div></section>
@@ -682,8 +707,26 @@ const Notes = {
             if (a) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); return true; }
             return false;
           },
-          input: (e) => { if (e.target.matches('[data-ntn]')) { this.wt.n = e.target.value; upd(); return true; } return false; },
-          change: (e) => { if (e.target.matches('[data-ntans]')) { this.set.answer = e.target.checked; this.saveSet(); upd(); return true; } return false; },
+          input: (e) => {
+            if (e.target.matches('[data-ntn]')) { this.wt.n = e.target.value; upd(); return true; }
+            if (e.target.matches('[data-ntsch]')) { this.wt.school = e.target.value.trim(); upd(); return true; }
+            return false;
+          },
+          change: (e) => {
+            if (e.target.matches('[data-ntans]')) { this.set.answer = e.target.checked; this.saveSet(); upd(); return true; }
+            if (e.target.matches('[data-ntord]')) {           // 순서대로 · 무작위: 늘 하나만 (체크한 쪽을 다시 눌러도 풀리지 않음)
+              this.wt.order = e.target.dataset.ntord;
+              $$('[data-ntord]', b).forEach(x => { x.checked = x.dataset.ntord === this.wt.order; });
+              const sf = $('[data-nta="w-shuffle"]', b); if (sf) sf.disabled = this.wt.order === 'seq';
+              upd(); return true;
+            }
+            if (e.target.matches('[data-ntcls]')) {           // 반 → 그 반 학생들의 학교·학년 (많은 순, 셋 이상이면 '외')
+              this.wt.cls = e.target.value;
+              if (this.wt.cls) { this.wt.school = this.clsSchool(this.wt.cls); const i = $('[data-ntsch]', b); if (i) i.value = this.wt.school; }
+              upd(); return true;
+            }
+            return false;
+          },
         });
         // 문항 수 칸: 누르면 숫자 전체가 선택돼 바로 새 숫자로 바뀜 · 비운 채 나가면 다시 전체 수
         const ni = $('[data-ntn]', b);
@@ -694,6 +737,13 @@ const Notes = {
       onClose: () => { this._tok++; },
       buttons: [{ text: '닫기' }],
     });
+  },
+  // 반 → 시험지 '학교' 칸 글 (그 반 학생들의 학교+학년, 많은 순 · 둘까지, 더 있으면 '외')
+  clsSchool(cid) {
+    const cnt = new Map();
+    Classes.rosterAt(cid, todayStr()).forEach(s => { const k = schoolGradeLabel(s.school, s.grade); if (k) cnt.set(k, (cnt.get(k) || 0) + 1); });
+    const ks = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || ko(a, b));
+    return ks.slice(0, 2).join(', ') + (ks.length > 2 ? ' 외' : '');
   },
   testPrev(b, md) {
     const tok = ++this._tok;

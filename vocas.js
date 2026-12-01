@@ -81,6 +81,7 @@ const Vocas = (() => {
 .vc-tsec .ch th{height:6.5mm;font-size:10.5pt}
 .vc-tsec td.q{font-weight:600}
 .vc-tsec td.a{color:#000}
+.vc-mk{display:inline-block;font-size:.68em;font-weight:700;line-height:1.3;padding:0 .7mm;margin-right:1.2mm;border:.25mm solid #000;border-radius:.8mm;vertical-align:.1em}
 .vc-page.vc-key .vc-tsec td.a{font-weight:700}
 .vc-sec .rt th,.vc-sec .ch th,.vc-sec td.no,.vc-tinfo th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 `;
@@ -837,9 +838,12 @@ const Vocas = (() => {
   /* =========================================================
      단어 시험: 그리기 (50칸 고정 양식)
      ========================================================= */
+  // t 에 더 넣을 수 있는 것 (제목+동반의어 시험이 씀 · 없으면 예전 그대로): label(왼쪽 위 제목), date('' = 빈칸), info{ lab, val, cols[8칸 %] }(첫 칸 이름·값·칸 너비), 문항 mk(단어 칸 앞 번호 표시)
   function testPageHTML(t, name, pageIdx, pages, isKey) {
     const w = t.cw[isKey ? 'key' : 'test'];
-    const cols = `<col style="width:${w.no.toFixed(2)}mm"><col style="width:${w.q.toFixed(2)}mm"><col style="width:${w.a.toFixed(2)}mm">`;
+    // 번호가 세 자리 이상이면 번호 칸을 넓히고 그만큼 답 칸에서 뺌 (127이 잘리지 않게)
+    const noW = w.no + Math.max(0, String(t.n).length - 2) * 2.5, aW = w.a - (noW - w.no);
+    const cols = `<col style="width:${noW.toFixed(2)}mm"><col style="width:${w.q.toFixed(2)}mm"><col style="width:${aW.toFixed(2)}mm">`;
     const cell = s => `<div class="c">${s}</div>`;
     const base = pageIdx * TEST_PER_PAGE;
     const side = (k, mid) => {
@@ -847,15 +851,16 @@ const Vocas = (() => {
       const it = t.items[i];
       const nc = mid ? 'no mid' : 'no';
       if (!it) return `<td class="${nc}">${cell('')}</td><td class="q fit">${cell('')}</td><td class="a fit">${cell('')}</td>`;
-      return `<td class="${nc}">${cell(i + 1)}</td><td class="q fit">${cell(esc(it.q))}</td><td class="a fit">${cell(isKey ? esc(it.a) : '')}</td>`;
+      return `<td class="${nc}">${cell(i + 1)}</td><td class="q fit">${cell((it.mk ? `<span class="vc-mk">${esc(it.mk)}</span>` : '') + esc(it.q))}</td><td class="a fit">${cell(isKey ? esc(it.a) : '')}</td>`;
     };
     let rows = '';
     for (let r = 0; r < TEST_ROWS; r++) rows += `<tr class="d">${side(r)}${side(r + TEST_ROWS, true)}</tr>`;
     const part = pages > 1 ? `<span class="part">(${pageIdx + 1}/${pages})</span>` : '';
+    const inf = t.info || { lab: '범위', val: t.range, cols: [8, 24, 8, 18, 8, 16, 8, 10] };
     return `<div class="vc-page${isKey ? ' vc-key' : ''}">
-      <div class="vc-ph"><div class="lab">${isKey ? '정답지' : '단어 시험'}</div><div class="ttl">${esc(t.book)}</div><div class="day">${part}</div></div>
-      <table class="vc-tinfo"><colgroup><col style="width:8%"><col style="width:24%"><col style="width:8%"><col style="width:18%"><col style="width:8%"><col style="width:16%"><col style="width:8%"><col style="width:10%"></colgroup>
-        <tr><th>범위</th><td>${esc(t.range)}</td><th>이름</th><td>${esc(name || '')}</td><th>날짜</th><td>${esc(todayText())}</td><th>점수</th><td class="sc">/ ${t.n}</td></tr></table>
+      <div class="vc-ph"><div class="lab">${isKey ? '정답지' : esc(t.label || '단어 시험')}</div><div class="ttl">${esc(t.book)}</div><div class="day">${part}</div></div>
+      <table class="vc-tinfo"><colgroup>${inf.cols.map(x => `<col style="width:${x}%">`).join('')}</colgroup>
+        <tr><th>${esc(inf.lab)}</th><td>${esc(inf.val)}</td><th>이름</th><td>${esc(name || '')}</td><th>날짜</th><td>${esc(t.date == null ? todayText() : t.date)}</td><th>점수</th><td class="sc">/ ${t.n}</td></tr></table>
       <div class="vc-sec vc-tsec"><table style="--rh:${TEST_ROW_H.toFixed(3)}mm;--fs:${TEST_FONT_PT}pt">
         <colgroup>${cols}${cols}</colgroup>
         <tr class="ch"><th class="no">번호</th><th>${TEST_HEAD[t.type][0]}</th><th>${TEST_HEAD[t.type][1]}</th><th class="no mid">번호</th><th>${TEST_HEAD[t.type][0]}</th><th>${TEST_HEAD[t.type][1]}</th></tr>
