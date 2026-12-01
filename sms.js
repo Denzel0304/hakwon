@@ -108,7 +108,8 @@ const SmsPage = {
     h += this.tab === 'log' ? this.logHtml() : this.tab === 'new' ? NewStu.html() : this.sendHtml();
     main.innerHTML = h;
     this.stick();
-    if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => this.stick(), 100)); }
+    if (this.tab === 'send') this.fit(main);
+    if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => { this.stick(); if (App.page === 'sms' && this.tab === 'send') this.fit($('#main')); }, 100)); }
     if (this.tab === 'new') { NewStu.bind(main); return; }
     this.bind(main);
     if (this.tab === 'log') this.paintDel(main);   // 전체 선택의 일부 선택(−) 표시
@@ -201,7 +202,7 @@ const SmsPage = {
   },
 
   cntHtml() {
-    if (this.seq.length) return `<span class="sx7-seqmsg">순서 발송: 고른 템플릿 ${this.seq.length}개를 차례로 보냅니다${this.seq.length > 1 ? ` (템플릿 사이 ${this.ROUND_GAP / 1000}초)` : ''} · 아래 입력 내용은 보내지 않습니다</span>`;
+    if (this.seq.length) return `<span class="sx7-seqmsg" title="고른 템플릿을 차례로 보냅니다${this.seq.length > 1 ? ` (템플릿 사이 ${this.ROUND_GAP / 1000}초)` : ''}. 입력칸 내용은 보내지 않습니다.">순서 발송 ${this.seq.length}개 · 입력 내용은 보내지 않음</span>`;
     const t = this.text;
     if (!t.trim()) return '글자 수 0';
     const b = this.bytes(t), p = this.parts(t);
@@ -218,10 +219,34 @@ const SmsPage = {
     const rest = tpls.filter(t => !ids.includes(t.id));
     const sel = `<select ${addAttr} class="sx7-seqsel" ${rest.length ? '' : 'disabled'}><option value="">${rest.length ? '+ 템플릿 추가' : '모두 추가함'}</option>${rest.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>`;
     const list = ids.map(id => Store.get('meta', id)).filter(Boolean).map((t, i) => `${i ? '<span class="sx7-arw">→</span>' : ''}<span class="sx7-pill" title="${esc(t.name)}"><i>${i + 1}</i><span class="sx7-pn">${esc(t.name)}</span><button type="button" ${delAttr(t.id)} aria-label="빼기" title="순서에서 빼기">✕</button></span>`).join('');
-    return sel + `<span class="sx7-seql">${list || `<span class="small muted">${empty}</span>`}</span>`;
+    return sel + `<span class="sx7-seql">${list || `<span class="small muted sx7-seqe" title="${esc(empty)}">${empty}</span>`}</span>`;
   },
   seqHtml(tpls) {
     return this.seqPick(this.seq, tpls || this.tpls(), 'data-seqadd', id => `data-seqdel="${id}"`, '고르지 않으면 아래 입력 내용을 보냅니다');
+  },
+  // 보내기 탭 높이 맞추기 (PC): 왼쪽 사이드바 맨 아래 연한 선(#sync-bar 윗선)까지가 한계
+  //   - 처음 높이 = 한계보다 FIT_ROOM만큼 작게 (학생 목록·입력칸 크기를 이에 맞춰 정함 → 학생을 고르고 풀어도 그대로)
+  //   - 순서 발송 템플릿이 줄을 넘겨 늘어나면 양쪽이 같이 조금씩 늘어나고, FIT_ROOM을 다 쓰면 그 줄 안에서 세로로 밀어 봄 → 선을 넘지 않음
+  FIT_ROOM: 76,
+  fit(main) {
+    if (document.body.classList.contains('m-body')) return;   // 모바일은 그대로
+    const grid = $('.sx7-grid', main), side = $('#sync-bar');
+    if (!grid || !grid.offsetHeight) return;
+    const [lp, rp] = grid.children, list = $('#sx7-list', lp), ta = $('[data-text]', rp), sq = $('.sx7-seqw', rp);
+    if (!list || !ta || !sq) return;
+    const limit = side && side.offsetHeight ? side.getBoundingClientRect().top : window.innerHeight - 50;
+    const top = grid.getBoundingClientRect().top + main.scrollTop;     // 스크롤과 상관없이 맨 위에 있을 때 위치
+    const avail = Math.max(420, limit - top - 6);
+    const base = avail - this.FIT_ROOM;
+    const sel = $('.sx7-seqsel', sq), ROW = Math.max(38, sel ? sel.offsetHeight : 0);   // 순서 발송 한 줄 높이
+    sq.style.maxHeight = (ROW + this.FIT_ROOM) + 'px';
+    grid.style.alignItems = 'start';                                    // 잴 때만: 양쪽을 늘이지 않고 제 높이로
+    list.style.height = '0px'; ta.style.height = '0px';
+    const lo = lp.offsetHeight, sqH = Math.min(sq.scrollHeight, ROW + this.FIT_ROOM);
+    const ro = rp.offsetHeight - (sqH - ROW);                           // 순서 발송이 한 줄일 때 기준
+    list.style.height = Math.max(160, base - lo) + 'px';
+    ta.style.height = Math.max(120, base - ro) + 'px';
+    grid.style.alignItems = '';
   },
   paintSeq(main) {
     const a = $('#sx7-seq', main); if (a) a.innerHTML = this.seqHtml();
@@ -1202,9 +1227,11 @@ const NewStu = {
   st.id = 'mg77-sx7-style';
   st.textContent = `
 .sx7-grid { align-items: stretch; }
+.sx7-grid > .panel { min-width: 0; }                                /* 내용이 길어도 좌우 너비는 그대로 (반반) */
+.sx7-grid > .panel:first-child { display: flex; flex-direction: column; }
 .sx7-compose { display: flex; flex-direction: column; }
-.sx7-compose textarea[data-text] { flex: 1 1 auto; }
-.sx7-list { height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; }
+.sx7-compose textarea[data-text] { flex: none; height: 200px; resize: none; }   /* 높이는 fit()에서 정함 */
+.sx7-list { flex: 1 1 auto; height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; }
 .sx7-st { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px dashed var(--line); cursor: pointer; user-select: none; }
 .sx7-st:last-child { border-bottom: 0; }
 .sx7-st:hover { background: var(--accent-soft); }
@@ -1214,7 +1241,7 @@ const NewStu = {
 .sx7-ph { display: flex; flex-direction: column; align-items: flex-end; color: var(--ink-soft); white-space: nowrap; }
 .sx7-no { color: var(--danger); }
 .sx7-warn { color: var(--warn); }
-.sx7-selbox { margin-top: 10px; height: 150px; display: flex; flex-direction: column; }   /* 선택한 학생 수와 상관없이 높이 고정 → 오른쪽 입력칸 크기도 그대로 */
+.sx7-selbox { flex: none; margin-top: 10px; height: 128px; display: flex; flex-direction: column; }   /* 선택한 학생 수와 상관없이 높이 고정 → 오른쪽 입력칸 크기도 그대로 */
 .sx7-clsbar { display: flex; align-items: center; margin-bottom: 10px; }
 .sx7-clsbar select { min-width: 240px; }
 .sx7-selhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -1225,10 +1252,13 @@ const NewStu = {
 .sx7-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .sx7-lb { width: 64px; flex: none; }
 .sx7-seqrow { flex-wrap: nowrap; }
-.sx7-seqw { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 38px; }   /* 한 줄 고정 높이 */
+.sx7-seqw { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 6px; flex: 1; min-width: 0; min-height: 38px; overflow-y: auto; scrollbar-width: thin; }   /* 넘치면 아래 줄로 (보내기 탭은 fit()에서 최대 높이를 정함) */
 .sx7-seqsel { flex: none; width: 150px; }
-.sx7-seql { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
-.sx7-pill { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 180px; height: 26px; padding: 0 2px 0 3px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+.sx7-seqrow { align-items: flex-start; }
+.sx7-seqrow > .sx7-lb { padding-top: 10px; }
+.sx7-seql { display: contents; }
+.sx7-seqe { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }                                    /* 템플릿은 드롭다운 오른쪽부터 이어 붙고, 자리가 없으면 아래 줄로 */
+.sx7-pill { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 2px 0 3px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; font-size: 12.5px; font-weight: 700; }
 .sx7-pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sx7-pill button { flex: none; border: 0; background: transparent; color: var(--ink-mute); font-size: 11px; width: 20px; height: 20px; border-radius: 50%; padding: 0; cursor: pointer; }
 .sx7-pill button:hover { background: var(--danger-soft); color: var(--danger); }
@@ -1237,6 +1267,7 @@ const NewStu = {
 body.m-body .sx7-seqrow { flex-wrap: wrap; }                                  /* 모바일: 이름표는 위 줄, 드롭다운 + 목록은 아래 한 줄 */
 body.m-body .sx7-seqw .sx7-seqsel { flex: none; flex-basis: auto; width: 130px; }
 .sx7-seqmsg { color: var(--accent-ink); font-weight: 600; }
+#sx7-cnt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 늘 한 줄 (순서 발송 안내로 바뀌어도 높이 그대로) */
 .sx7-pill i, .sx7-seqs i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
 .sx7-seqs { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
 .sx7-seqs i { margin-top: 2px; }
