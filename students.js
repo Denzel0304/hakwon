@@ -1033,11 +1033,13 @@ const Students = {
   pane_counsel(pane, s, m) {
     const list = Store.where('counsels', c => c.studentId === s.id).sort((a, b) => ko(b.date, a.date));
     let h = `<div style="text-align:right;margin-bottom:8px"><button class="btn primary sm" data-addc>+ 상담 기록</button></div>`;
-    h += list.length ? '<div class="list">' + list.map(c => `<div class="list-item click" data-c="${c.id}"><span class="when">${fmtDate(c.date)}</span><div class="what pre">${esc(c.content)}</div></div>`).join('') + '</div>'
+    h += list.length ? '<div class="co-wrap">' + Counsels.listHtml(list, { scope: 'st', attr: 'data-c' }) + '</div>'   // 월별 묶음 · 3줄까지만 보이고 '더 보기'로 펼침 (상담 페이지와 같은 방식)
       : '<div class="empty">상담 기록이 없습니다.</div>';
     pane.innerHTML = h;
+    Counsels.paintMore(pane);
     const refresh = () => { this.renderPane(m, s.id); App.render(); };
     pane.onclick = (e) => {
+      if (Counsels.listClick(e, 'st', () => this.pane_counsel(pane, s, m))) return;
       if (e.target.closest('[data-addc]')) { Counsels.openModal(null, { studentId: s.id }, refresh); return; }
       const c = e.target.closest('[data-c]');
       if (c) Counsels.openModal(c.dataset.c, {}, refresh);

@@ -22,7 +22,7 @@ const Notes = {
   CIR: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳',
   KIND_NAME: { basic: '기본', synonym: '동의어', structure: '구조' },
   WTYPES: [['ek', '영→한'], ['syn', '동의어 쓰기'], ['ant', '반의어 쓰기']],
-  WSRC: [['ul', '밑줄 어구'], ['wd', '주제·제목 단어'], ['syn', '동의어'], ['ant', '반의어']],
+  WSRC: [['wd', '주제·제목 단어'], ['ul', '밑줄 어구'], ['syn', '동의어'], ['ant', '반의어']],   // 인쇄 순서(주제·제목 단어 → 밑줄 어구)와 같게
 
   matId: '',              // 지금 보고 있는 교재
   openNum: '',            // 화면에서 펼쳐 본 지문 번호 (하나만)
@@ -34,8 +34,9 @@ const Notes = {
   set: null,              // { duplex, answer } — 이 기기에 저장
   LS: 'mg77_nt_settings',
   // 단어 시험 조건
-  wt: { types: new Set(['ek']), src: new Set(['ul', 'wd']), n: '50' },
+  wt: { types: new Set(['ek']), src: new Set(['ul', 'wd']), n: '' },   // n '' = 출제할 수 있는 단어 전체
   seed: 1,
+  availN: 0,              // 지금 범위·유형에서 출제할 수 있는 단어 수 (문항 수 칸을 비워 두면 이만큼)
   _tok: 0,
   _cache: null,           // 학습 노트 쪽 나누기 { key, pages:[[본문]] }
 
@@ -415,7 +416,7 @@ const Notes = {
     out.push({ html: `<div class="nt-blk nt-ko"><span class="nt-lab">해석</span>${esc(p.ko).replace(/\n+/g, '<br>')}</div>` });
     const xg = (label, list) => {
       if (!list.length) return;
-      out.push({ html: `<div class="nt-blk nt-xg"><div class="nt-xl">${esc(label)}</div><div class="nt-xs">${list.map(x => `<div class="nt-x"><span class="nt-k">${esc(this.KIND_NAME[x.kind] || x.kind)}</span><div><div class="nt-xe">${esc(x.en)}</div><div class="nt-xk">${esc(x.ko)}</div></div></div>`).join('')}</div></div>` });
+      out.push({ html: `<div class="nt-blk nt-xg"><div class="nt-xl">${esc(label)}</div><div class="nt-xs">${list.map((x, i) => `<div class="nt-x"><span class="nt-no">${i + 1}</span><div><div class="nt-xe">${esc(x.en)}</div><div class="nt-xk">${esc(x.ko)}</div></div></div>`).join('')}</div></div>` });
     };
     xg('주제', p.topics); xg('제목', p.titles); xg(p.gist_type || '요지', p.gists);
     if (p.words.length) {
@@ -589,10 +590,10 @@ const Notes = {
     if (!list.length) return { err: '왼쪽 범위에서 출제할 지문을 고르세요.' };
     if (!this.wt.types.size) return { err: '왼쪽에서 유형을 고르세요.' };
     if (this.wt.types.has('ek') && !this.wt.src.size) return { err: '영→한에 쓸 단어를 고르세요.' };
-    const n = parseInt(this.wt.n, 10);
-    if (!(n >= 1 && n <= 500)) return { err: '문항 수를 1~500으로 입력하세요.' };
     const { per, avail } = this.pool(list);
     if (!avail) return { err: '고른 조건에 맞는 단어가 없어요.' };
+    const n = String(this.wt.n).trim() === '' ? avail : parseInt(this.wt.n, 10);   // 비워 두면 전체
+    if (!(n >= 1)) return { err: '문항 수를 1 이상으로 입력하세요.' };
     if (n > avail) return { err: `문항 수(${n})가 출제할 수 있는 단어 수(${avail}개)보다 많아요.` };
     const V = Vocas.kit;
     const ms = [...new Set(list.map(x => x.m.id))];
@@ -636,6 +637,7 @@ const Notes = {
     if (!dm.length) { toast('단어 시험을 낼 제목+동반의어가 없습니다. 먼저 파일을 올리세요.'); return; }
     if (typeof Vocas === 'undefined' || !Vocas.kit) { toast('단어 출제 양식을 불러오지 못했습니다.'); return; }
     this.loadSet(); this.prepSel(dm);
+    this.wt.n = '';   // 열 때마다 문항 수는 '전체'부터
     K.ensureAssets(); Vocas.kit.ensureCss(); this.ensureCss();
     const dxHint = () => this.set.duplex ? '시험지·정답지가 홀수 쪽이면 빈 면을 넣어 늘 새 종이에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요.';
     const cnt = (m, p) => this.chipCnt(p);
@@ -647,11 +649,11 @@ const Notes = {
           <p class="pr-hint">여러 개 고르면 유형마다 고르게 나눠 섞어요. 동의어·반의어 쓰기는 문제 칸에 단어와 뜻이 나오고, 정답지에 동의어(반의어)가 모두 나와요.</p></div>
         <div class="pr-sec"><h2>단어</h2>
           <div class="np-chips" data-ntwss>${this.wsrcHtml()}</div>
-          <p class="pr-hint">영→한에 낼 단어예요. 동의어·반의어 쓰기는 밑줄 어구·주제·제목 단어 중 고른 것에서 나와요. 시험지 한 장 안에서 같은 철자는 한 번만 나와요.</p></div>
+          <p class="pr-hint">영→한에 낼 단어예요. 동의어·반의어 쓰기는 주제·제목 단어·밑줄 어구 중 고른 것에서 나와요. 시험지 한 장 안에서 같은 철자는 한 번만 나와요.</p></div>
         <div class="pr-sec"><h2>문항 수</h2>
-          <div class="pr-inline"><input type="number" data-ntn min="1" max="500" step="1" value="${esc(String(this.wt.n))}" style="width:80px" aria-label="문항 수"><span class="small soft" data-ntavail></span></div>
+          <div class="pr-inline"><input type="number" data-ntn min="1" step="1" value="${esc(String(this.wt.n))}" style="width:80px" aria-label="문항 수"><span class="small soft" data-ntavail></span></div>
           <button type="button" class="btn sm" data-nta="w-shuffle" style="margin-top:8px">다시 섞기</button>
-          <p class="pr-hint">지문마다 고르게 뽑아요. 인쇄하는 시험지는 모두 같아요.</p></div>
+          <p class="pr-hint">비워 두면 출제할 수 있는 단어 전체를 내요. 칸을 누르고 바로 숫자를 치면 바뀌어요. 지문마다 고르게 뽑아요. 인쇄하는 시험지는 모두 같아요.</p></div>
         ${this.outputSecHtml(dxHint(), `<label class="chk pr-chk"><input type="checkbox" data-ntans ${this.set.answer ? 'checked' : ''}>정답지 함께 출력</label>`)}
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-ntsum></p><div data-ntpv></div></section>
@@ -683,6 +685,10 @@ const Notes = {
           input: (e) => { if (e.target.matches('[data-ntn]')) { this.wt.n = e.target.value; upd(); return true; } return false; },
           change: (e) => { if (e.target.matches('[data-ntans]')) { this.set.answer = e.target.checked; this.saveSet(); upd(); return true; } return false; },
         });
+        // 문항 수 칸: 누르면 숫자 전체가 선택돼 바로 새 숫자로 바뀜 · 비운 채 나가면 다시 전체 수
+        const ni = $('[data-ntn]', b);
+        ni.addEventListener('focus', () => { setTimeout(() => { try { ni.select(); } catch (_) { /* 선택 못 해도 그대로 */ } }, 0); });
+        ni.addEventListener('blur', () => { if (ni.value.trim() === '') { this.wt.n = ''; ni.value = this.availN || ''; } });
         this.testPrev(b, md);
       },
       onClose: () => { this._tok++; },
@@ -694,7 +700,11 @@ const Notes = {
     const pv = $('[data-ntpv]', b), sm = $('[data-ntsum]', b), av = $('[data-ntavail]', b);
     const r = this.buildTests(['']);
     const list = this.picked(this.dataMats());
-    if (av) av.textContent = list.length && this.wt.types.size ? `출제할 수 있는 단어 ${this.pool(list).avail}개` : '';
+    const has = list.length && this.wt.types.size;
+    this.availN = has ? this.pool(list).avail : 0;
+    if (av) av.textContent = has ? `출제할 수 있는 단어 ${this.availN}개` : '';
+    const ni = $('[data-ntn]', b);   // 비워 둔 상태(전체)면 칸에 전체 수를 보여 줌 (입력 중일 때는 건드리지 않음)
+    if (ni && this.wt.n === '' && document.activeElement !== ni) ni.value = this.availN || '';
     if (r.err) { pv.innerHTML = `<div class="wx-pv-empty">${esc(r.err)}</div>`; sm.textContent = ''; return; }
     const { t, name } = r.tests[0];
     const p = this.testPages(t, name);
@@ -737,6 +747,7 @@ const Notes = {
 .pn-sheet .nt-x{display:flex;gap:2mm;margin-bottom:calc(0.4mm + var(--g) * 0.3)}
 .pn-sheet .nt-x:last-child{margin-bottom:0}
 .pn-sheet .nt-k{flex:none;width:11mm;font-size:7pt;font-weight:700;color:var(--pn-ink-soft);padding-top:0.6mm}
+.pn-sheet .nt-no{flex:none;display:inline-flex;align-items:center;justify-content:center;width:4.4mm;height:4.4mm;margin-top:0.25mm;border-radius:1.1mm;background:var(--pn-tag-bg);color:var(--pn-tag-ink);font-family:"Gowun Dodum",sans-serif;font-size:7.6pt;font-weight:700;line-height:1}
 .pn-sheet .nt-xe{font-size:calc(9.6pt * var(--f));font-weight:700;line-height:1.35}
 .pn-sheet .nt-xk{font-family:"Gowun Dodum",sans-serif;font-size:calc(8pt * var(--f));color:#56636b;line-height:1.35}
 .pn-sheet .nt-sh{font-family:"Gowun Batang",serif;font-weight:700;font-size:9.5pt;color:var(--pn-tag-ink);margin:5mm 0 1mm}

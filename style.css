@@ -1589,3 +1589,16 @@ input.fp-in:disabled { cursor: not-allowed; opacity: .55; background-color: var(
 .txs-row mark { background: #FFE89A; color: inherit; border-radius: 3px; padding: 0 1px; }
 .txs-more { font-size: 12.5px; color: var(--ink-mute); padding: 8px 4px; }
 .mk-ctl input.fp-in { flex: none; }              /* 보강 줄: 메모 칸만 늘어나게 (날짜·시간 칸은 원래 크기) */
+
+/* 상담 — 월별 묶음 · 내용은 3줄까지만 (더 보기로 펼침) */
+.co-m + .co-m { margin-top: 4px; }
+.co-mh { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; border-radius: 6px 6px 0 0; }
+.co-mh:hover { background: var(--accent-soft); }
+.co-mh b { font-size: 15px; }
+.co-ar { width: 14px; font-size: 10.5px; color: var(--ink-mute); }
+.co-m:not(.on) .co-mh { border-radius: 6px; }
+.co-list { padding: 2px 0 6px; }
+.co-txt:not(.open) { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.co-more { margin-top: 3px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--accent-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.co-more:hover { border-color: var(--accent); background: var(--accent-soft); }
+.co-more[hidden] { display: none; }

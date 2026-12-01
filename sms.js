@@ -15,7 +15,9 @@ const SmsPage = {
   to: 'parent',           // 'student' | 'parent' | 'both'
   text: '',
   tplId: '',
+  seq: [],                // 순서 발송: 고른 템플릿 ID (누른 순서) — 고르면 입력칸 내용 대신 이 템플릿들을 차례로 보냄 (앱을 켜 둔 동안만 기억)
   sending: false,
+  ROUND_GAP: 3000,        // 템플릿 여러 개를 순서대로 보낼 때 템플릿 사이 간격 (ms)
 
   log: null,              // 불러온 기록 (최신순)
   logBusy: false,
@@ -83,7 +85,7 @@ const SmsPage = {
     return fmtDate(ymd(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   },
 
-  onLeave() {},
+  onLeave() { NewStu.step = ''; },   // 신규생 탭 단계는 다시 들어올 때 늘 '선택 안 함'
 
   // 보내기 · 신규생 · 발송 기록 탭을 제목줄 바로 아래에 고정, 신규생 탭은 설정 · 선택 처리 줄도 그 아래에 고정
   // (Lesson Plan stick()과 같은 방식 · 제목줄은 top:-26px로 고정됨 · 모바일은 제목줄이 없어 고정하지 않음)
@@ -123,6 +125,7 @@ const SmsPage = {
     const cmap = this.classMap();
     const tpls = this.tpls();
     if (this.tplId && !tpls.some(t => t.id === this.tplId)) this.tplId = '';
+    this.seq = this.seq.filter(id => tpls.some(t => t.id === id));   // 지운 템플릿은 순서에서 뺌
 
     const clsOpts = `<option value="" ${this.cls ? '' : 'selected'}>전체 (${all.length}명)</option>` +
       classes.map(c => {
@@ -139,6 +142,7 @@ const SmsPage = {
           <input type="search" data-q value="${esc(this.q)}" placeholder="이름 검색" style="flex:1;min-width:140px">
           <button class="btn sm" data-a="selvis">보이는 학생 모두 선택</button>
           <button class="btn sm ghost" data-a="unselvis">보이는 학생 해제</button>
+          <button class="btn sm danger" data-a="unselall" title="선택한 학생을 모두 해제합니다 (다른 반에서 고른 학생 포함)">초기화</button>
         </div>
         <div class="sx7-list" id="sx7-list">${this.listHtml(all, cmap)}</div>
         <div id="sx7-selbox" class="sx7-selbox">${this.selHtml(all)}</div>
@@ -153,9 +157,11 @@ const SmsPage = {
           <button class="btn sm" data-a="tplsave">현재 내용 저장</button>
           <button class="btn sm danger" data-a="tpldel" ${this.tplId ? '' : 'disabled'}>삭제</button>
         </div>
+        <div class="sx7-row"><span class="soft small sx7-lb">순서 발송</span><span id="sx7-seq" class="sx7-seqw">${this.seqHtml(tpls)}</span></div>
         <div class="sx7-row"><span class="soft small sx7-lb">자동 넣기</span>
           ${this.TOKENS.map(t => `<button class="btn sm" data-ins="${t}">${t}</button>` + (t === '{이름}' ? `<button class="btn sm" data-ins="${esc(this.ACADEMY)}" title="${esc(this.ACADEMY)}">{학원}</button>` : '')).join('')}
         </div>
+        <div id="sx7-seqnote">${this.seqNote()}</div>
         <textarea data-text rows="9" placeholder="보낼 내용을 입력하세요. {이름} 등은 학생마다 바뀌어 들어갑니다.">${esc(this.text)}</textarea>
         <div class="small soft" id="sx7-cnt" style="margin-top:4px">${this.cntHtml()}</div>
         <p class="small muted" style="margin:6px 0 0">{이름} 성 뺀 이름 · 조사는 자동으로 맞춤 ({이름}를 → 윤성이를 / 윤수를) · {반} 다니는 반 이름</p>
@@ -204,6 +210,25 @@ const SmsPage = {
       (p > 1 ? ' <span class="sx7-warn">· 한글 약 45자를 넘으면 여러 통으로 나뉘어 도착할 수 있습니다</span>' : '');
   },
 
+  // 순서 발송 칩: 누른 순서대로 번호 · 다시 누르면 빠지고 뒤 번호가 당겨짐
+  seqHtml(tpls) {
+    tpls = tpls || this.tpls();
+    if (!tpls.length) return '<span class="small muted">저장한 템플릿이 없습니다</span>';
+    return tpls.map(t => {
+      const i = this.seq.indexOf(t.id);
+      return `<button type="button" class="sx7-tc${i >= 0 ? ' on' : ''}" data-seq="${t.id}" title="${i >= 0 ? '누르면 순서에서 뺍니다' : `누르면 ${this.seq.length + 1}번째로 보냅니다`}">${i >= 0 ? `<i>${i + 1}</i>` : ''}${esc(t.name)}</button>`;
+    }).join('') + (this.seq.length ? '<button type="button" class="btn sm ghost" data-a="seqclr">순서 해제</button>' : '');
+  },
+  seqNote() {
+    if (!this.seq.length) return '';
+    const names = this.seq.map(id => Store.get('meta', id)).filter(Boolean).map((t, i) => `${i + 1}. ${esc(t.name)}`).join(' → ');
+    return `<div class="sx7-seqnote small">순서 발송: <b>${names}</b>${this.seq.length > 1 ? ` (템플릿 사이 ${this.ROUND_GAP / 1000}초 간격)` : ''}<br>아래 입력칸 내용은 보내지 않습니다.</div>`;
+  },
+  paintSeq(main) {
+    const a = $('#sx7-seq', main); if (a) a.innerHTML = this.seqHtml();
+    const b = $('#sx7-seqnote', main); if (b) b.innerHTML = this.seqNote();
+  },
+
   paintList(main) {
     const all = this.activeStudents(), cmap = this.classMap();
     const box = $('#sx7-list', main); if (box) box.innerHTML = this.listHtml(all, cmap);
@@ -214,13 +239,14 @@ const SmsPage = {
   },
 
   /* ---------- 받는 사람 목록 만들기 ---------- */
-  build() {
+  build(text) {
+    if (text == null) text = this.text;
     const cmap = this.classMap();
     const out = [], miss = [], seen = new Set();
     let dup = 0;
     this.activeStudents().filter(s => this.sel.has(s.id)).forEach(s => {
       const roles = this.to === 'student' ? [['학생', s.phone]] : this.to === 'parent' ? [['부모', s.parentPhone]] : [['학생', s.phone], ['부모', s.parentPhone]];
-      const body = this.fill(this.text, s, cmap);
+      const body = this.fill(text, s, cmap);
       roles.forEach(([role, p]) => {
         const d = this.digits(p);
         if (!d) { miss.push(`${s.name} (${role}) — 번호 없음`); return; }
@@ -238,6 +264,7 @@ const SmsPage = {
     if (this.sending) return;
     if (!CFG.GAS_SMS_URL) { toast('문자 발송 주소(GAS_SMS_URL)가 설정되지 않았습니다'); return; }
     if (!this.sel.size) { toast('받는 사람을 선택하세요'); return; }
+    if (this.seq.length) { this.previewSeq(); return; }   // 순서 발송: 고른 템플릿을 차례로
     if (!this.text.trim()) { toast('보낼 내용을 입력하세요'); return; }
     const { out, miss, dup } = this.build();
     const totalParts = out.reduce((n, o) => n + this.parts(o.text), 0);
@@ -257,6 +284,40 @@ const SmsPage = {
       title: '문자 발송 확인', size: 'lg', autofocus: false, body,
       buttons: out.length
         ? [{ text: '취소' }, { text: `${out.length}건 발송`, cls: 'primary', primary: true, onClick: () => { this.send(out); } }]
+        : [{ text: '닫기', cls: 'primary', primary: true }],
+    });
+  },
+
+  // 순서 발송 미리보기: 템플릿마다 받는 사람 목록을 만들어 [[1번 템플릿 건들], [2번 …]] 으로 보냄
+  previewSeq() {
+    const tpls = this.seq.map(id => Store.get('meta', id)).filter(t => t && String(t.text || '').trim());
+    if (!tpls.length) { toast('순서 발송에 고른 템플릿의 내용이 비어 있습니다'); return; }
+    const rs = tpls.map(t => this.build(t.text));
+    const rounds = rs.map(r => r.out), miss = rs[0].miss;
+    const total = rounds.reduce((n, r) => n + r.length, 0);
+    const totalParts = rounds.reduce((n, r) => n + r.reduce((m, o) => m + this.parts(o.text), 0), 0);
+    const dup = rs.reduce((n, r) => n + r.dup, 0);
+    const secs = total * 5 + (tpls.length - 1) * this.ROUND_GAP / 1000;
+    const who = rounds[0].map(o => o.phone + '|' + o.sid).slice(0, 2);
+    let body = `<div class="sx7-pv">
+      <p style="margin:0 0 6px">순서 발송 · ${tpls.map((t, i) => `<b>${i + 1}. ${esc(t.name)}</b>`).join(' → ')}</p>
+      <p style="margin:0 0 8px"><b>${total}건</b> 발송 (예상 약 ${totalParts}통) · 폰에서 모두 보내기까지 약 ${secs >= 60 ? Math.round(secs / 60) + '분' : secs + '초'}</p>`;
+    if (tpls.length > 1) body += `<p class="small soft" style="margin:0 0 6px">1번 템플릿을 모두 접수시킨 뒤 ${this.ROUND_GAP / 1000}초 쉬고 다음 템플릿을 접수시킵니다. 앞 템플릿이 접수되지 않은 사람에게는 뒤 템플릿을 보내지 않습니다.</p>`;
+    if (dup) body += `<p class="small soft" style="margin:0 0 6px">같은 번호에 같은 내용 ${dup}건은 한 번만 보냅니다.</p>`;
+    if (rounds.some(r => r.some(o => this.parts(o.text) > 1))) body += `<p class="small sx7-warn" style="margin:0 0 6px">긴 문자는 여러 통으로 나뉘어 도착할 수 있습니다.</p>`;
+    if (miss.length) body += `<div class="small" style="margin:8px 0 4px"><b class="sx7-no">제외 ${miss.length}건</b></div><div class="sx7-miss small">${miss.map(esc).join('<br>')}</div>`;
+    if (total) {
+      body += `<div class="small soft" style="margin:12px 0 4px">미리보기${rounds[0].length > 2 ? ' (처음 2명)' : ''}</div>` +
+        who.map(k => {
+          const os = rounds.map(r => r.find(o => o.phone + '|' + o.sid === k)), o0 = os.find(Boolean);
+          return `<div class="sx7-sample"><div class="small soft">${esc(o0.name)} (${o0.role}) · ${esc(fmtPhone(o0.phone))}</div>${os.map((o, i) => o ? `<div class="sx7-seqs"><i>${i + 1}</i><div class="pre">${esc(o.text)}</div></div>` : '').join('')}</div>`;
+        }).join('');
+    }
+    body += '</div>';
+    Modal.open({
+      title: '문자 발송 확인 (순서 발송)', size: 'lg', autofocus: false, body,
+      buttons: total
+        ? [{ text: '취소' }, { text: `${total}건 발송`, cls: 'primary', primary: true, onClick: () => { this.send(rounds); } }]
         : [{ text: '닫기', cls: 'primary', primary: true }],
     });
   },
@@ -285,36 +346,57 @@ const SmsPage = {
     return (d && (d.message || r)) || '알 수 없는 오류';
   },
 
+  // items: 한 번에 보낼 건들 [건…] 또는 템플릿 순서대로 나눈 묶음 [[1번 템플릿 건…], [2번 …]]
+  //   묶음은 차례대로: 앞 묶음을 모두 접수시킨 뒤 ROUND_GAP만큼 쉬고 다음 묶음 (폰은 접수된 순서대로 보내므로 받는 사람에게 1번 → 2번 순서로 도착)
+  //   앞 묶음에서 접수되지 않은 사람(학생ID+번호)에게는 뒤 묶음을 보내지 않음 · 발송 기록은 묶음마다 따로
   // opts: { stay: 발송 뒤 발송 기록 탭으로 옮기지 않음, onSent(rows): 접수 결과로 할 일 (신규생 완료 처리) }
   async send(items, opts) {
     if (this.sending) return;
     const key = Auth.key();
     if (!key) { toast('로그인이 필요합니다'); return; }
+    const rounds = (Array.isArray(items[0]) ? items : [items]).filter(r => r.length);
+    const total = rounds.reduce((n, r) => n + r.length, 0);
     this.sending = true;
     if (App.page === 'sms') App.render();
-    const multi = items.length > this.GAS_CHUNK;       // 여러 번 나눠 보낼 때만 건수 진행률 표시
-    const bz = Busy.open('문자 발송 요청', multi ? { total: items.length, unit: '건', text: '폰 중계로 접수시키는 중…' } : { text: `${items.length}건을 폰 중계로 접수시키는 중…` });
+    const multi = total > this.GAS_CHUNK || rounds.length > 1;       // 여러 번 나눠 보낼 때만 건수 진행률 표시
+    const rtxt = (ri) => rounds.length > 1 ? `${ri + 1}/${rounds.length}번째 템플릿을 폰 중계로 접수시키는 중…` : '폰 중계로 접수시키는 중…';
+    const bz = Busy.open('문자 발송 요청', multi ? { total, unit: '건', text: rtxt(0) } : { text: `${total}건을 폰 중계로 접수시키는 중…` });
 
-    const batch = uid('SX7B');
+    const batches = [];
     const rows = [];
-    let stopMsg = '';
-    for (let i = 0; i < items.length; i += this.GAS_CHUNK) {
-      const part = items.slice(i, i + this.GAS_CHUNK);
-      const d = await this.callGas({ key, action: 'send', items: part.map(o => ({ phone: o.phone, text: o.text })) }, 280000);
-      if (!d || !d.ok || !Array.isArray(d.results)) {
-        stopMsg = this.reasonText(d);
-        if (d && (d.reason === 'timeout' || d.reason === 'network')) stopMsg += ' — 일부가 이미 발송되었을 수 있으니 폰의 문자 앱에서 확인하세요';
-        break;
+    const bad = new Set();       // 접수되지 않은 사람 (학생ID|번호) → 뒤 템플릿을 보내지 않음
+    let stopMsg = '', skipped = 0;
+    for (let ri = 0; ri < rounds.length && !stopMsg; ri++) {
+      if (ri) {
+        bz.set(rows.length, `${this.ROUND_GAP / 1000}초 기다린 뒤 ${ri + 1}번째 템플릿을 보냅니다…`);
+        await new Promise(r => setTimeout(r, this.ROUND_GAP));
+        bz.set(rows.length, rtxt(ri));
       }
-      part.forEach((o, j) => {
-        const r = d.results[j] || {};
-        rows.push({
-          batch, sid: o.sid, name: o.name, role: o.role,
-          phone: r.phone || o.phone, body: o.text, gw: r.gw || '',
-          state: r.state || 'failed', err: r.err || (r.gw ? '' : '응답 없음'),
+      const list = rounds[ri].filter(o => !bad.has(o.sid + '|' + o.phone));
+      skipped += rounds[ri].length - list.length;
+      if (!list.length) continue;
+      const batch = uid('SX7B');
+      batches.push(batch);
+      for (let i = 0; i < list.length; i += this.GAS_CHUNK) {
+        const part = list.slice(i, i + this.GAS_CHUNK);
+        const d = await this.callGas({ key, action: 'send', items: part.map(o => ({ phone: o.phone, text: o.text })) }, 280000);
+        if (!d || !d.ok || !Array.isArray(d.results)) {
+          stopMsg = this.reasonText(d);
+          if (d && (d.reason === 'timeout' || d.reason === 'network')) stopMsg += ' — 일부가 이미 발송되었을 수 있으니 폰의 문자 앱에서 확인하세요';
+          break;
+        }
+        part.forEach((o, j) => {
+          const r = d.results[j] || {};
+          const row = {
+            batch, sid: o.sid, name: o.name, role: o.role,
+            phone: r.phone || o.phone, body: o.text, gw: r.gw || '',
+            state: r.state || 'failed', err: r.err || (r.gw ? '' : '응답 없음'),
+          };
+          rows.push(row);
+          if (row.state === 'failed') bad.add(o.sid + '|' + o.phone);
         });
-      });
-      bz.set(rows.length);
+        bz.set(rows.length);
+      }
     }
 
     bz.set(rows.length, '발송 기록 저장 중…');
@@ -330,13 +412,13 @@ const SmsPage = {
     this.sending = false;
     const okN = rows.filter(r => r.state !== 'failed').length;
     const failN = rows.length - okN;
-    const notSent = items.length - rows.length;
-    let msg = `접수 ${okN}건` + (failN ? ` / 실패 ${failN}건` : '') + (notSent ? ` / 보내지 못함 ${notSent}건` : '');
+    const notSent = total - rows.length - skipped;
+    let msg = `접수 ${okN}건` + (failN ? ` / 실패 ${failN}건` : '') + (notSent ? ` / 보내지 못함 ${notSent}건` : '') + (skipped ? ` / 앞 템플릿이 접수되지 않아 보내지 않음 ${skipped}건` : '');
     if (stopMsg) msg += `\n\n중단: ${stopMsg}`;
     if (logFail) msg += '\n\n발송 기록 저장에 실패했습니다. (문자 발송 자체와는 별개입니다)';
     if (rows.length) msg += '\n\n접수된 문자는 폰에서 차례로 발송됩니다. 보낸 내용은 발송 기록에서 확인하세요.';
     if (rows.length && opts && opts.onSent) { try { opts.onSent(rows); } catch (e) { console.warn('[mg77] 발송 후 처리 실패', e); } }
-    if (rows.length && !(opts && opts.stay)) { this.tab = 'log'; this.log = null; this.logTried = false; this.open = new Set([batch]); }
+    if (rows.length && !(opts && opts.stay)) { this.tab = 'log'; this.log = null; this.logTried = false; this.open = new Set(batches); }
     else if (rows.length) { this.log = null; this.logTried = false; }   // 발송 기록 탭을 열면 새로 불러오도록
     if (App.page === 'sms') App.render();
     await alertDlg('문자 발송', msg);
@@ -500,7 +582,10 @@ const SmsPage = {
   bind(main) {
     main.onclick = (e) => {
       const tb = e.target.closest('[data-tab]');
-      if (tb) { this.tab = tb.dataset.tab; App.render(); return; }
+      if (tb) { this.tab = tb.dataset.tab; NewStu.step = ''; App.render(); return; }
+
+      const sq = e.target.closest('[data-seq]');
+      if (sq) { const id = sq.dataset.seq, i = this.seq.indexOf(id); if (i >= 0) this.seq.splice(i, 1); else this.seq.push(id); this.paintSeq(main); return; }
 
       const un = e.target.closest('[data-unsel]');
       if (un) { e.preventDefault(); this.sel.delete(un.dataset.unsel); const cb = $(`[data-sid="${un.dataset.unsel}"]`, main); if (cb) cb.checked = false; this.paintSel(main); return; }
@@ -537,7 +622,8 @@ const SmsPage = {
         if (ta) { ta.value = ''; ta.focus(); }
         this.text = '';
         const cnt = $('#sx7-cnt', main); if (cnt) cnt.innerHTML = this.cntHtml();
-      } else if (k === 'preview') this.preview();
+      } else if (k === 'seqclr') { this.seq = []; this.paintSeq(main); }
+      else if (k === 'preview') this.preview();
       else if (k === 'tplsave') this.saveTpl();
       else if (k === 'tpldel') this.delTpl();
       else if (k === 'reload') this.loadLog(false);
@@ -601,7 +687,7 @@ const NewStu = {
   q: '',                    // 이름 검색
   todo: true,               // 미완료만 보기
   sel: new Set(),           // 선택한 학생 ID
-  step: 'book',             // 선택바에서 고른 단계
+  step: '',                 // 선택바에서 고른 단계 ('' = 아직 안 고름 — 잘못 보내지 않게 늘 고르고 시작 · 처리하면 다시 '')
   bdate: '',                // 선택바 날짜 ('' = 오늘)
 
   /* ---------- 기록 ---------- */
@@ -609,6 +695,11 @@ const NewStu = {
   tid(sid, k) { return 'TDN_' + sid + '_' + k; },
   cfg() { return Object.assign({ tplFirst: '', tplCns: '', bookDays: 3 }, Store.get('meta', this.CFG_ID) || {}); },
   setCfg(o) { Store.put('meta', Object.assign({ id: this.CFG_ID, kind: 'nw_cfg', createdAt: new Date().toISOString() }, Store.get('meta', this.CFG_ID) || {}, o)); },
+  // 단계에 정한 템플릿 ID 목록 (보낼 순서) — 예전 기록(템플릿 하나 = 문자열)도 그대로 읽음 · 지운 템플릿은 뺌
+  tplIds(key, cfg) {
+    const v = (cfg || this.cfg())[key];
+    return (Array.isArray(v) ? v : v ? [v] : []).filter(id => { const t = Store.get('meta', id); return t && t.kind === 'sx7_tpl'; });
+  },
   rec(sid) {
     const m = Store.get('meta', this.mid(sid));
     const z = () => ({ book: '', first: '', cns: '', meet: '' });
@@ -870,7 +961,12 @@ const NewStu = {
   },
   html() {
     const cfg = this.cfg(), tpls = SmsPage.tpls(), today = todayStr();
-    const tsel = (key, v) => `<select data-nwcfg="${key}" style="min-width:140px"><option value="">— 템플릿 선택 —</option>${tpls.map(t => `<option value="${t.id}" ${v === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
+    // 템플릿 칩: 누른 순서대로 번호 → 그 순서로 보냄 (다시 누르면 빠지고 뒤 번호가 당겨짐)
+    const tsel = (key) => {
+      const ids = this.tplIds(key, cfg);
+      if (!tpls.length) return '<span class="small muted">저장한 템플릿이 없습니다</span>';
+      return `<span class="sx7-seqw">${tpls.map(t => { const i = ids.indexOf(t.id); return `<button type="button" class="sx7-tc${i >= 0 ? ' on' : ''}" data-nwtpl="${key}|${t.id}" title="${i >= 0 ? '누르면 빠집니다' : `누르면 ${ids.length + 1}번째로 보냅니다`}">${i >= 0 ? `<i>${i + 1}</i>` : ''}${esc(t.name)}</button>`; }).join('')}</span>`;
+    };
     const classes = SmsPage.activeClasses();
     if (this.cls && !classes.some(c => c.id === this.cls)) this.cls = '';
     const gs = this.groups();
@@ -878,10 +974,10 @@ const NewStu = {
     [...this.sel].forEach(id => { if (!alive.has(id)) this.sel.delete(id); });
 
     let h = `<div class="nw-top"><div class="panel nw-cfg">
-        <div class="nw-cfg-r"><span class="soft small">첫 문자 템플릿</span>${tsel('tplFirst', cfg.tplFirst)}
-          <span class="soft small">첫 상담 안내 템플릿</span>${tsel('tplCns', cfg.tplCns)}
-          <span class="soft small">교재 안내 기본</span><span><input type="number" data-nwcfg="bookDays" min="0" max="30" value="${+cfg.bookDays || 0}" style="width:64px"> 일 전</span></div>
-        <div class="small muted" style="margin-top:6px">문자는 부모님 번호로만 보냅니다. 템플릿은 보내기 탭에서 만들고 저장하세요. 교재 안내는 완료 체크만 합니다. 학생을 체크하면 여러 명을 한꺼번에 보내거나 완료 · 필요없음(안내할 필요 없는 학생)으로 처리할 수 있습니다.</div>
+        <div class="nw-cfg-r"><span class="soft small nw-cfg-lb">첫 문자 템플릿</span>${tsel('tplFirst')}</div>
+        <div class="nw-cfg-r"><span class="soft small nw-cfg-lb">첫 상담 안내 템플릿</span>${tsel('tplCns')}</div>
+        <div class="nw-cfg-r"><span class="soft small nw-cfg-lb">교재 안내 기본</span><span><input type="number" data-nwcfg="bookDays" min="0" max="30" value="${+cfg.bookDays || 0}" style="width:64px"> 일 전</span></div>
+        <div class="small muted" style="margin-top:6px">문자는 부모님 번호로만 보냅니다. 템플릿은 보내기 탭에서 만들고 저장하세요. 템플릿을 여러 개 고르면 누른 순서대로 ${SmsPage.ROUND_GAP / 1000}초 간격을 두고 차례로 보냅니다. 교재 안내는 완료 체크만 합니다. 학생을 체크하면 여러 명을 한꺼번에 보내거나 완료 · 필요없음(안내할 필요 없는 학생)으로 처리할 수 있습니다.</div>
       </div>
       <div class="toolbar">
         <div class="sx7-clsbar" style="margin:0">${Classes.selDot(this.cls ? classes.find(c => c.id === this.cls) : null)}<select data-nwcls aria-label="반 선택"><option value="">전체 반</option>${classes.map(c => `<option value="${c.id}" ${this.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
@@ -921,15 +1017,17 @@ const NewStu = {
   selBarHtml() {
     // 늘 자리를 차지하는 버튼 줄 (선택이 없으면 흐리게 · 비활성) — 학생 목록의 bulk-bar와 같은 방식
     // 단계(교재 안내 · 첫 문자 · 첫 상담 안내)를 고른 뒤 → 날짜 → 예정 등록 · 완료 처리 · 필요없음 · 문자 보내기
+    // 단계를 아직 안 골랐으면(k = '') 버튼은 눌리되 누르면 "단계를 고르세요" 토스트 (bulk)
     const n = this.sel.size, dis = n ? '' : 'disabled', k = this.step;
     const co = this.CHECK_ONLY.includes(k), dis2 = n && !co ? '' : 'disabled';   // 첫 상담: 완료 처리만
+    const pick = '먼저 단계(교재 안내 · 첫 문자 · 첫 상담 안내 · 첫 상담)를 고르세요';
     return `<div class="bulk-bar nw-selbar${n ? '' : ' off'}"><b>선택 ${n}명</b>
       <span class="att-seg nw-seg">${this.KEYS.map(x => `<button type="button" class="${x === k ? 'on' : ''}" data-nwstep="${x}">${this.LABEL[x]}</button>`).join('')}</span>
       <span class="soft small" style="margin-left:4px">날짜</span><input type="date" data-nwdate value="${esc(this.bdate || todayStr())}">
-      <button class="btn sm" data-nwbulk="plan" ${dis2} title="${co ? this.LABEL[k] + '은 완료 처리만 합니다' : '고른 날짜를 예정일로 정하고 할일에 등록합니다'}">예정 등록</button>
-      <button class="btn sm" data-nwbulk="done" ${dis} title="고른 날짜에 완료한 것으로 체크합니다">완료 처리</button>
-      <button class="btn sm" data-nwbulk="need" ${dis2} title="${co ? this.LABEL[k] + '은 완료 처리만 합니다' : '안내할 필요가 없는 것으로 처리합니다 (날짜 없음)'}">필요없음</button>
-      <button class="btn sm primary" data-nwbulk="send" ${n && k !== 'book' && !co && !SmsPage.sending ? '' : 'disabled'} title="${k === 'book' ? '교재 안내는 카톡으로 하므로 문자를 보내지 않습니다' : co ? this.LABEL[k] + '은 완료 처리만 합니다' : '부모님께 ' + this.LABEL[k] + ' 문자를 보냅니다 (오늘 완료)'}">문자 보내기</button>
+      <button class="btn sm" data-nwbulk="plan" ${dis2} title="${!k ? pick : co ? this.LABEL[k] + '은 완료 처리만 합니다' : '고른 날짜를 예정일로 정하고 할일에 등록합니다'}">예정 등록</button>
+      <button class="btn sm" data-nwbulk="done" ${dis} title="${!k ? pick : '고른 날짜에 완료한 것으로 체크합니다'}">완료 처리</button>
+      <button class="btn sm" data-nwbulk="need" ${dis2} title="${!k ? pick : co ? this.LABEL[k] + '은 완료 처리만 합니다' : '안내할 필요가 없는 것으로 처리합니다 (날짜 없음)'}">필요없음</button>
+      <button class="btn sm primary" data-nwbulk="send" ${n && k !== 'book' && !co && !SmsPage.sending ? '' : 'disabled'} title="${!k ? pick : k === 'book' ? '교재 안내는 카톡으로 하므로 문자를 보내지 않습니다' : co ? this.LABEL[k] + '은 완료 처리만 합니다' : '부모님께 ' + this.LABEL[k] + ' 문자를 보냅니다 (오늘 완료)'}">문자 보내기</button>
       <span style="flex:1"></span><button class="btn sm ghost" data-nwbulk="clear" ${dis}>선택 해제</button></div>`;
   },
   parentOk(s) { return SmsPage.okPhone(SmsPage.digits(s.parentPhone)); },
@@ -943,35 +1041,44 @@ const NewStu = {
   preview(sids, k) {
     if (SmsPage.sending) return;
     if (!CFG.GAS_SMS_URL) { toast('문자 발송 주소(GAS_SMS_URL)가 설정되지 않았습니다'); return; }
-    const cfg = this.cfg(), tpl = Store.get('meta', k === 'first' ? cfg.tplFirst : cfg.tplCns);
-    if (!tpl || !String(tpl.text || '').trim()) { toast(`위 설정에서 ${this.LABEL[k]} 템플릿을 고르세요`); return; }
+    // 템플릿을 여러 개 정했으면 정한 순서대로 차례로 보냄 (SmsPage.send 묶음 · 템플릿 사이 간격)
+    const cfg = this.cfg(), tpls = this.tplIds(k === 'first' ? 'tplFirst' : 'tplCns', cfg).map(id => Store.get('meta', id)).filter(t => String(t.text || '').trim());
+    if (!tpls.length) { toast(`위 설정에서 ${this.LABEL[k]} 템플릿을 고르세요`); return; }
     const list = sids.map(id => Store.get('students', id)).filter(s => s && (s.status || 'active') === 'active');
     const done = list.filter(s => this.state(s.id, k).done);
     const go = list.filter(s => !this.state(s.id, k).done);
-    const cmap = this.fillMap(go), out = [], miss = [];
+    const cmap = this.fillMap(go), base = [], miss = [];
     go.forEach(s => {
       const d = SmsPage.digits(s.parentPhone);
       if (!d) { miss.push(`${s.name} — 부모님 번호 없음`); return; }
       if (!SmsPage.okPhone(d)) { miss.push(`${s.name} — 휴대폰 번호 형식 아님`); return; }
-      out.push({ sid: s.id, name: s.name.trim(), role: '부모', phone: d, text: SmsPage.fill(tpl.text, s, cmap) });
+      base.push({ s, d });
     });
-    const totalParts = out.reduce((n, o) => n + SmsPage.parts(o.text), 0);
+    const rounds = tpls.map(tpl => base.map(({ s, d }) => ({ sid: s.id, name: s.name.trim(), role: '부모', phone: d, text: SmsPage.fill(tpl.text, s, cmap) })));
+    const total = base.length * tpls.length, multi = tpls.length > 1;
+    const totalParts = rounds.reduce((n, r) => n + r.reduce((m, o) => m + SmsPage.parts(o.text), 0), 0);
     let body = `<div class="sx7-pv">
-      <p style="margin:0 0 8px"><b>${esc(this.LABEL[k])}</b> · 템플릿 "${esc(tpl.name)}" · 부모님께 <b>${out.length}건</b> 발송 (예상 약 ${totalParts}통)</p>
-      <p class="small soft" style="margin:0 0 6px">발송 접수가 되면 ${esc(this.LABEL[k])}를 자동으로 완료 처리합니다.</p>`;
+      <p style="margin:0 0 8px"><b>${esc(this.LABEL[k])}</b> · 템플릿 ${multi ? tpls.map((t, i) => `<b>${i + 1}. ${esc(t.name)}</b>`).join(' → ') : `"${esc(tpls[0].name)}"`} · 부모님께 <b>${multi ? `${base.length}명 × ${tpls.length}개 = ${total}건` : `${total}건`}</b> 발송 (예상 약 ${totalParts}통)</p>
+      ${multi ? `<p class="small soft" style="margin:0 0 6px">1번 템플릿을 모두 접수시킨 뒤 ${SmsPage.ROUND_GAP / 1000}초 쉬고 다음 템플릿을 접수시킵니다. 앞 템플릿이 접수되지 않은 학생에게는 뒤 템플릿을 보내지 않습니다.</p>` : ''}
+      <p class="small soft" style="margin:0 0 6px">발송 접수가 되면 ${esc(this.LABEL[k])}를 자동으로 완료 처리합니다.${multi ? ' (템플릿이 모두 접수된 학생만)' : ''}</p>`;
     if (done.length) body += `<p class="small soft" style="margin:0 0 6px">이미 완료했거나 필요없음·제외인 ${done.length}명은 뺐습니다: ${esc(done.map(s => s.name).join(', '))}</p>`;
-    if (out.some(o => SmsPage.parts(o.text) > 1)) body += `<p class="small sx7-warn" style="margin:0 0 6px">긴 문자는 여러 통으로 나뉘어 도착할 수 있습니다.</p>`;
+    if (rounds.some(r => r.some(o => SmsPage.parts(o.text) > 1))) body += `<p class="small sx7-warn" style="margin:0 0 6px">긴 문자는 여러 통으로 나뉘어 도착할 수 있습니다.</p>`;
     if (miss.length) body += `<div class="small" style="margin:8px 0 4px"><b class="sx7-no">제외 ${miss.length}건</b></div><div class="sx7-miss small">${miss.map(esc).join('<br>')}</div>`;
-    if (out.length) body += `<div class="small soft" style="margin:12px 0 4px">미리보기${out.length > 3 ? ' (처음 3건)' : ''}</div>` +
-      out.slice(0, 3).map(o => `<div class="sx7-sample"><div class="small soft">${esc(o.name)} (부모) · ${esc(fmtPhone(o.phone))}</div><div class="pre">${esc(o.text)}</div></div>`).join('');
+    const shw = multi ? 2 : 3;
+    if (base.length) body += `<div class="small soft" style="margin:12px 0 4px">미리보기${base.length > shw ? ` (처음 ${shw}${multi ? '명' : '건'})` : ''}</div>` +
+      base.slice(0, shw).map((x, j) => `<div class="sx7-sample"><div class="small soft">${esc(x.s.name.trim())} (부모) · ${esc(fmtPhone(x.d))}</div>${multi
+        ? rounds.map((r, i) => `<div class="sx7-seqs"><i>${i + 1}</i><div class="pre">${esc(r[j].text)}</div></div>`).join('')
+        : `<div class="pre">${esc(rounds[0][j].text)}</div>`}</div>`).join('');
     body += '</div>';
     Modal.open({
       title: `${this.LABEL[k]} 발송 확인`, size: 'lg', autofocus: false, body,
-      buttons: out.length
-        ? [{ text: '취소' }, { text: `${out.length}건 발송`, cls: 'primary', primary: true, onClick: () => {
-          SmsPage.send(out, { stay: true, onSent: (rows) => {
-            const ok = new Set(rows.filter(r => r.state !== 'failed').map(r => r.sid));
-            ok.forEach(sid => { this.setDone(sid, k, true); this.sel.delete(sid); });
+      buttons: total
+        ? [{ text: '취소' }, { text: `${total}건 발송`, cls: 'primary', primary: true, onClick: () => {
+          SmsPage.send(rounds, { stay: true, onSent: (rows) => {
+            const cnt = {};
+            rows.filter(r => r.state !== 'failed').forEach(r => { cnt[r.sid] = (cnt[r.sid] || 0) + 1; });
+            Object.keys(cnt).filter(sid => cnt[sid] >= tpls.length).forEach(sid => { this.setDone(sid, k, true); this.sel.delete(sid); });   // 템플릿이 모두 접수된 학생만 완료
+            this.step = '';      // 처리 후 단계 선택을 풀어 둠
           } });
         } }]
         : [{ text: '닫기', cls: 'primary', primary: true }],
@@ -981,6 +1088,7 @@ const NewStu = {
   async bulk(act) {
     const sids = [...this.sel], k = this.step;
     if (!sids.length) return;
+    if (!k) { toast('먼저 단계(교재 안내 · 첫 문자 · 첫 상담 안내 · 첫 상담)를 고르세요'); return; }
     if (this.CHECK_ONLY.includes(k) && act !== 'done') return;   // 첫 상담: 완료 처리만
     if (act === 'send') { if (k !== 'book') this.preview(sids, k); return; }
     const day = this.bdate || todayStr();
@@ -993,6 +1101,7 @@ const NewStu = {
       todo.forEach(id => this.setPlan(id, k, day));
       toast(`${todo.length}명 ${this.LABEL[k]} 예정 등록`);
       this.sel.clear();   // 처리 후 체크 해제
+      this.step = '';     // 처리 후 단계 선택도 풀어 둠
       App.render();
       return;
     }
@@ -1002,6 +1111,7 @@ const NewStu = {
       todo.forEach(id => this.setNeed(id, k));
       toast(`${todo.length}명 ${this.LABEL[k]} 필요없음`);
       this.sel.clear();
+      this.step = '';
       App.render();
       return;
     }
@@ -1010,6 +1120,7 @@ const NewStu = {
     todo.forEach(id => this.setDone(id, k, true, day));
     toast(`${todo.length}명 ${this.LABEL[k]} 완료`);
     this.sel.clear();
+    this.step = '';
     App.render();
   },
 
@@ -1017,8 +1128,17 @@ const NewStu = {
   bind(main) {   // 위쪽 고정은 SmsPage.stick()에서 함
     main.onclick = (e) => {
       const tb = e.target.closest('[data-tab]');
-      if (tb) { SmsPage.tab = tb.dataset.tab; App.render(); return; }
+      if (tb) { SmsPage.tab = tb.dataset.tab; this.step = ''; App.render(); return; }
       if (e.target.closest('[data-nwa="cfg"]')) { this.cfgDlg(); return; }
+      const tp = e.target.closest('[data-nwtpl]');
+      if (tp) {                                                 // 템플릿 칩: 누른 순서대로 보낼 목록에 넣고 빼기 (바로 저장)
+        const [key, id] = tp.dataset.nwtpl.split('|'), ids = this.tplIds(key), i = ids.indexOf(id);
+        if (i >= 0) ids.splice(i, 1); else ids.push(id);
+        this.setCfg({ [key]: ids, updatedAt: new Date().toISOString() });
+        toast('설정을 저장했습니다');
+        App.render();
+        return;
+      }
       const tg = e.target.closest('[data-nwtg]');
       if (tg) {
         const [sid, k] = tg.dataset.nwtg.split('|'), v = !this.state(sid, k).done;
@@ -1101,6 +1221,14 @@ const NewStu = {
 .sx7-tagx button:hover { background: var(--danger-soft); color: var(--danger); }
 .sx7-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .sx7-lb { width: 64px; flex: none; }
+.sx7-seqw { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0; }
+.sx7-tc { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-strong, var(--line)); background: var(--surface); color: var(--ink-soft); border-radius: 999px; padding: 2px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.sx7-tc:hover { border-color: var(--accent); }
+.sx7-tc.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; padding-left: 4px; }
+.sx7-tc i, .sx7-seqs i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
+.sx7-seqnote { background: var(--accent-soft); color: var(--accent-ink); border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.sx7-seqs { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.sx7-seqs i { margin-top: 2px; }
 .sx7-miss { max-height: 120px; overflow-y: auto; background: var(--danger-soft); border-radius: 6px; padding: 6px 10px; }
 .sx7-sample { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 6px; background: var(--tint-2); }
 .sx7-g { border-bottom: 1px solid var(--line); }
@@ -1119,6 +1247,8 @@ const NewStu = {
 /* 신규생 탭 (nw- 접두사) */
 .nw-cfg { margin-bottom: 12px; }
 .nw-cfg-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.nw-cfg-r + .nw-cfg-r { margin-top: 6px; }
+.nw-cfg-lb { flex: none; width: 118px; }
 .nw-selbar { margin: 0; }
 .nw-seg button { padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .nw-seg button.on { background: var(--accent); color: #fff; font-weight: 700; }

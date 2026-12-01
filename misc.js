@@ -7,6 +7,65 @@
 /* ---------- 상담 ---------- */
 const Counsels = {
   q: '', from: '', to: '',
+  ex: new Set(),          // 펼쳐 본 상담 id (앱을 켜 둔 동안 기억)
+  mTog: {},               // 직접 접거나 편 달 { '구역|2026-12': true/false } — 없으면 기본값 (가장 최근 달 · 이번 달 펼침)
+
+  /* ---------- 월별 묶음 목록 (상담 페이지 · 학생 상세 창 상담 칸이 같이 씀) ----------
+     list: 날짜 최신순으로 정렬된 상담 · o: { scope(접힘 기억 구역), q(검색어 강조), name(학생 이름 표시), attr(누르면 수정 창을 여는 data 속성), small, all(모든 달 펼침) } */
+  monthOpen(scope, ym, idx, all) {
+    const k = scope + '|' + ym;
+    if (k in this.mTog) return this.mTog[k];
+    return !!all || idx === 0 || ym === todayStr().slice(0, 7);
+  },
+  listHtml(list, o) {
+    const groups = [];
+    list.forEach(c => {
+      const ym = /^\d{4}-\d{2}/.test(String(c.date || '')) ? c.date.slice(0, 7) : '';
+      let g = groups[groups.length - 1];
+      if (!g || g.ym !== ym) groups.push(g = { ym, items: [] });
+      g.items.push(c);
+    });
+    return groups.map((g, i) => {
+      const on = this.monthOpen(o.scope, g.ym, i, o.all);
+      const lab = g.ym ? `${+g.ym.slice(0, 4)}년 ${+g.ym.slice(5, 7)}월` : '날짜 없음';
+      return `<div class="co-m${on ? ' on' : ''}"><button type="button" class="co-mh" data-cmon="${esc(g.ym)}"><span class="co-ar">${on ? '▼' : '▶'}</span><b>${lab}</b><span class="small soft">${g.items.length}건</span></button>
+        ${on ? `<div class="list co-list">${g.items.map(c => {
+          const s = o.name ? Store.get('students', c.studentId) : null, open = this.ex.has(c.id);
+          return `<div class="list-item click" ${o.attr}="${c.id}"><span class="when">${fmtDate(c.date)}</span>
+            <div class="what">${o.name ? `<b data-st="${c.studentId}">${s ? highlight(s.name, o.q) : '(삭제된 학생)'}</b><span class="tag">${esc(stTag(s))}</span>` : ''}
+            <div class="pre${o.small ? ' small' : ''} co-txt${open ? ' open' : ''}" data-cotxt="${c.id}">${o.q ? highlight(c.content, o.q) : esc(c.content)}</div>
+            <button type="button" class="co-more" data-cmore="${c.id}" hidden>${open ? '접기 ▲' : '더 보기 ▼'}</button></div></div>`;
+        }).join('')}</div>` : ''}</div>`;
+    }).join('');
+  },
+  // 3줄을 넘는 상담에만 '더 보기' 단추를 보여 줌 (그린 뒤 실제 높이로 잼)
+  paintMore(root) {
+    $$('[data-cotxt]', root).forEach(t => {
+      const b = t.parentElement.querySelector('[data-cmore]');
+      if (b) b.hidden = !(t.classList.contains('open') || t.scrollHeight > t.clientHeight + 1);
+    });
+  },
+  // 목록 안 클릭: 펼치기 · 달 접기 → true (처리함)
+  listClick(e, scope, redraw) {
+    const mb = e.target.closest('[data-cmore]');
+    if (mb) {
+      const id = mb.dataset.cmore, t = mb.parentElement.querySelector('[data-cotxt]');
+      if (this.ex.has(id)) this.ex.delete(id); else this.ex.add(id);
+      const open = this.ex.has(id);
+      if (t) t.classList.toggle('open', open);
+      mb.textContent = open ? '접기 ▲' : '더 보기 ▼';
+      return true;
+    }
+    const mh = e.target.closest('[data-cmon]');
+    if (mh) {
+      const m = mh.closest('.co-m');
+      this.mTog[scope + '|' + mh.dataset.cmon] = !(m && m.classList.contains('on'));
+      redraw();
+      return true;
+    }
+    return false;
+  },
+
   render(main) {
     const q = this.q.trim();
     const list = Store.all('counsels').filter(c => {
@@ -21,14 +80,13 @@ const Counsels = {
         <input type="date" data-from value="${esc(this.from)}"> ~ <input type="date" data-to value="${esc(this.to)}">
         ${this.from || this.to || this.q ? '<button class="btn sm ghost" data-a="clear">조건 지우기</button>' : ''}
         <span class="muted small">${list.length}건</span></div>`;
-    h += list.length ? '<div class="panel"><div class="list">' + list.map(c => {
-      const s = Store.get('students', c.studentId);
-      return `<div class="list-item click" data-id="${c.id}"><span class="when">${fmtDate(c.date)}</span>
-        <div class="what"><b data-st="${c.studentId}">${s ? highlight(s.name, q) : '(삭제된 학생)'}</b><span class="tag">${esc(stTag(s))}</span>
-        <div class="pre small">${highlight(c.content, q)}</div></div></div>`;
-    }).join('') + '</div></div>' : `<div class="panel"><div class="empty">${Store.all('counsels').length ? '조건에 맞는 상담이 없습니다.' : '상담 기록이 없습니다.'}</div></div>`;
+    // 월별로 묶어 보여 줌 (검색·기간 조건이 있으면 모든 달을 펼침) · 상담 내용은 3줄까지만, '더 보기'로 펼침
+    h += list.length ? '<div class="panel co-wrap">' + this.listHtml(list, { scope: 'page', q, name: true, attr: 'data-id', small: true, all: !!(q || this.from || this.to) }) + '</div>'
+      : `<div class="panel"><div class="empty">${Store.all('counsels').length ? '조건에 맞는 상담이 없습니다.' : '상담 기록이 없습니다.'}</div></div>`;
     main.innerHTML = h;
+    this.paintMore(main);
     main.onclick = (e) => {
+      if (this.listClick(e, 'page', () => App.render())) return;
       const a = e.target.closest('[data-a]');
       if (a) { if (a.dataset.a === 'add') this.openModal(null); else { this.q = this.from = this.to = ''; App.render(); } return; }
       const it = e.target.closest('[data-id]'); if (it) this.openModal(it.dataset.id);
