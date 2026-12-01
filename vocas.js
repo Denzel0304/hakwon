@@ -60,6 +60,11 @@ const Vocas = (() => {
 .vc-ph .ttl{font-size:24pt;font-weight:700;text-align:center;white-space:nowrap;overflow:hidden;padding:0 3mm}
 .vc-ph .day{font-size:22pt;font-weight:700;text-align:right;white-space:nowrap}
 .vc-ph .part{font-size:14pt;font-weight:400}
+.vc-ph2{grid-template-columns:auto 1fr auto;column-gap:4mm}
+.vc-ph2 .lab{font-size:17pt;white-space:nowrap}
+.vc-ph2 .ttl{font-size:18pt;text-overflow:ellipsis;padding:0}
+.vc-ph2 .day{font-size:14pt}
+.vc-ph2 .part{font-size:12pt}
 .vc-sec{margin-top:3mm}
 .vc-sec table{width:100%;border-collapse:collapse;table-layout:fixed}
 .vc-sec td,.vc-sec th{border:.25mm solid #000;padding:0 1.2mm;white-space:nowrap;overflow:hidden;vertical-align:middle}
@@ -858,7 +863,7 @@ const Vocas = (() => {
     const part = pages > 1 ? `<span class="part">(${pageIdx + 1}/${pages})</span>` : '';
     const inf = t.info || { lab: '범위', val: t.range, cols: [8, 24, 8, 18, 8, 16, 8, 10] };
     return `<div class="vc-page${isKey ? ' vc-key' : ''}">
-      <div class="vc-ph"><div class="lab">${isKey ? '정답지' : esc(t.label || '단어 시험')}</div><div class="ttl">${esc(t.book)}</div><div class="day">${part}</div></div>
+      <div class="vc-ph${t.label ? ' vc-ph2' : ''}"><div class="lab">${isKey ? '정답지' : esc(t.label || '단어 시험')}</div><div class="ttl">${esc(t.book)}</div><div class="day">${part}</div></div>
       <table class="vc-tinfo"><colgroup>${inf.cols.map(x => `<col style="width:${x}%">`).join('')}</colgroup>
         <tr><th>${esc(inf.lab)}</th><td>${esc(inf.val)}</td><th>이름</th><td>${esc(name || '')}</td><th>날짜</th><td>${esc(t.date == null ? todayText() : t.date)}</td><th>점수</th><td class="sc">/ ${t.n}</td></tr></table>
       <div class="vc-sec vc-tsec"><table style="--rh:${TEST_ROW_H.toFixed(3)}mm;--fs:${TEST_FONT_PT}pt">
