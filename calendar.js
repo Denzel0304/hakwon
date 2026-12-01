@@ -1,5 +1,5 @@
 /* =========================================================
-   calendar.js — 일정(시험 일정·직전 보강·영어 시험·기타) / 미니 달력 / 큰 달력 / 날짜 요약 / 일정 탭
+   calendar.js — 일정(시험 일정·직전 보강·영어 시험·기타) / 미니 달력 / 큰 달력 / 날짜 요약 / 큰 달력의 목록 보기
    event: { type:'exam'|'pre'|'weekend'|'etc', date(시작일), endDate(기간일 때 끝날, 아니면 ''),
             start, end(시간, 선택), school, grades:[학년…](여러 개), classId(기타 일정의 대상이 반일 때), title, memo,
             ※ 대상 필수: 시험 일정·직전 보강·영어 시험 = 학교 + 학년 / 기타 일정 = 학교 + 학년 또는 반 (둘 중 하나)
@@ -10,7 +10,7 @@
    ※ 공휴일: type 'holiday', { date, endDate, title(이름) } — '공휴일 추가' 창(HolidayModal)으로만 입력.
       공휴일에는 수업이 없다고 본다: 출석부는 '휴'(누를 수 없음, 기록이 있으면 그대로) · 수업일지는 작성 대상에서 뺀다
       (미니 달력 '일지 미작성' 없음 · 수업일지/날짜 요약에 안내, '그래도 일지 쓰기' 가능) · 결석 예정 등록 불가. 시간표에는 영향 없음
-   ※ 일정+공휴일 탭: 시작일의 연도로 '올해(+내년 이후)' / '이전 해'를 나눠 보여준다 (1월 1일이 되면 저절로 넘어감)
+   ※ 큰 달력의 목록 보기: 시작일의 연도로 '올해(+내년 이후)' / '이전 해'를 나눠 보여준다 (1월 1일이 되면 저절로 넘어감)
    ※ 월초 공휴일 확인 창(HolidayRemind): 달마다 처음 열 때 띄움. 확인 = 다음에 또 뜸 / 완료 = 그 달은 다시 안 뜸
       (완료 기록 meta: id HR_YYYYMM, { kind:'hol_done', ym, createdAt })
    ========================================================= */
@@ -299,8 +299,22 @@ const MiniCal = {
 const BigCal = {
   filters: { exam: true, pre: true, weekend: true, etc: true, holiday: true },
   userH: 0,                        // 끌어서 바꾼 높이 (큰 달력을 떠나면 초기화)
-  onLeave() { this.userH = 0; },
+  mode: 'cal',                     // 'cal' 달력 / 'list' 목록 (EventsPage) — 큰 달력을 떠나면 달력으로
+  onLeave() { this.userH = 0; this.mode = 'cal'; },
+  // 제목줄: 달력·목록 공통 (달력에서만 달 이동·종류 체크박스)
+  head(mKey) {
+    const list = this.mode === 'list', f = this.filters;
+    return `<div class="page-head">
+      <h1>큰 달력</h1>
+      <div class="bc-mode">${[['cal', '달력'], ['list', '목록']].map(([k, t]) => `<button type="button" data-mode="${k}" class="${this.mode === k ? 'active' : ''}">${t}</button>`).join('')}</div>
+      ${list ? '' : NavBar.month(mKey, { prev: 'data-a="prev"', next: 'data-a="next"', now: 'data-a="this"', pick: 'data-ympick' })}
+      <button class="btn primary" data-a="add">+ 일정 추가</button><button class="btn" data-a="addhol">+ 공휴일 추가</button>
+      ${list ? '' : `<span class="grow"></span>
+      ${Object.keys(EVENT_TYPES).map(k => `<label class="chk"><input type="checkbox" data-f="${k}" ${f[k] ? 'checked' : ''}>${EVENT_TYPES[k].label}</label>`).join('')}`}
+    </div>`;
+  },
   render(main, p) {
+    if (this.mode === 'list') { EventsPage.render(main, p); return; }
     const base = p.month ? parseYmd(p.month + '-01') : parseYmd(App.selDate);
     const y = base.getFullYear(), m = base.getMonth();
     const mKey = y + '-' + pad(m + 1);
@@ -316,13 +330,7 @@ const BigCal = {
     const calHtml = (ev) => evTagHtml(ev, 'bc-tag') + esc(evText(ev));
     const colors = barColorMap(ranges.filter(ev => evEnd(ev) >= ymd(start) && ev.date <= ymd(addDays(start, weeks * 7 - 1))));
 
-    let h = `<div class="page-head">
-      <h1>큰 달력</h1>
-      ${NavBar.month(mKey, { prev: 'data-a="prev"', next: 'data-a="next"', now: 'data-a="this"', pick: 'data-ympick' })}
-      <button class="btn primary" data-a="add">+ 일정 추가</button>
-      <span class="grow"></span>
-      ${Object.keys(EVENT_TYPES).map(k => `<label class="chk"><input type="checkbox" data-f="${k}" ${f[k] ? 'checked' : ''}>${EVENT_TYPES[k].label}</label>`).join('')}
-    </div><div class="bc2"><div class="bc2-wds">${DOW.map((w, i) => `<div class="bc-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('')}</div>`;
+    let h = `${this.head(mKey)}<div class="bc2"><div class="bc2-wds">${DOW.map((w, i) => `<div class="bc-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('')}</div>`;
 
     for (let w = 0; w < weeks; w++) {
       const wd = Array.from({ length: 7 }, (_, i) => ymd(addDays(start, w * 7 + i)));
@@ -401,10 +409,13 @@ const BigCal = {
         MonthPick.open(y, m + 1).then(r => { if (r) App.go('calendar', { month: r.y + '-' + pad(r.m) }); });
         return;
       }
+      const mb = e.target.closest('[data-mode]');
+      if (mb) { this.mode = mb.dataset.mode; App.go('calendar', { month: mKey }); return; }
       const a = e.target.closest('[data-a]');
       if (a) {
         const act = a.dataset.a;
         if (act === 'add') { EventModal.open(null, { date: App.selDate }); return; }
+        if (act === 'addhol') { HolidayModal.open(null, { date: App.selDate }); return; }
         let nm;
         if (act === 'prev') nm = new Date(y, m - 1, 1);
         else if (act === 'next') nm = new Date(y, m + 1, 1);
@@ -1071,13 +1082,14 @@ const EventModal = {
   },
 };
 
-/* ---------- 일정 탭: 모든 일정을 모아 관리 ---------- */
+/* ---------- 큰 달력의 목록 보기: 모든 일정을 모아 관리 (BigCal.mode === 'list') ---------- */
 const EventsPage = {
   type: '', q: '', hidePast: false,
   view: 'cur',          // 'cur' 올해(+내년 이후) / 'past' 이전 해
   pastYear: '',
-  render(main) {
+  render(main, p = {}) {
     const today = todayStr();
+    const mKey = p.month || App.selDate.slice(0, 7);      // 달력으로 돌아갈 때 보던 달
     const q = this.q.trim();
     const thisY = today.slice(0, 4);
     const every = Store.all('events').filter(ev => isYmd(ev.date));
@@ -1095,7 +1107,7 @@ const EventsPage = {
         if (pa !== pb) return pa ? 1 : -1;                 // 다가오는 일정 먼저
         return pa ? ko(b.date, a.date) : ko(a.date, b.date) || ko(a.start, b.start);
       });
-    let h = `<div class="page-head"><h1>일정+공휴일</h1><button class="btn primary" data-a="add">+ 일정 추가</button><button class="btn" data-a="addhol">+ 공휴일 추가</button></div>
+    let h = `${BigCal.head(mKey)}<div class="bc-list">
       <div class="tabs"><button data-view="cur" class="${this.view === 'cur' ? 'active' : ''}">${thisY}년<span class="cnt">${curAll.length}</span></button><button data-view="past" class="${this.view === 'past' ? 'active' : ''}">이전 해<span class="cnt">${every.length - curAll.length}</span></button></div>
       <div class="toolbar">${this.view === 'past' ? (pastYears.length ? `<select data-pyear>${pastYears.map(y => `<option value="${y}" ${y === this.pastYear ? 'selected' : ''}>${y}년</option>`).join('')}</select>` : '') : ''}<select data-type><option value="">전체 종류</option>${Object.keys(EVENT_TYPES).map(k => `<option value="${k}" ${this.type === k ? 'selected' : ''}>${EVENT_TYPES[k].label}</option>`).join('')}</select>
       <input type="search" data-q value="${esc(this.q)}" placeholder="학교, 제목, 메모 검색" style="width:240px">
@@ -1108,8 +1120,10 @@ const EventsPage = {
         <td class="nowrap"><span class="badge ${tcls}">${EVENT_TYPES[evType(ev)].label}</span></td><td class="nowrap">${highlight(eventTarget(ev), q) || '<span class="muted">-</span>'}</td>
         <td>${ev.title ? `<b>${highlight(ev.title, q)}</b> ` : ''}<span class="small soft">${highlight(firstLine(ev.memo), q)}</span></td></tr>`;
     }).join('')}</tbody></table></div>` : `<div class="panel"><div class="empty">${all.length ? '조건에 맞는 일정이 없습니다.' : this.view === 'past' ? '이전 해 일정이 없습니다.' : '등록된 일정이 없습니다. “일정 추가”로 시험 일정이나 보강을 등록하세요.'}</div></div>`;
+    h += '</div>';
     main.innerHTML = h;
     main.onclick = (e) => {
+      const mb = e.target.closest('[data-mode]'); if (mb) { BigCal.mode = mb.dataset.mode; App.go('calendar', { month: mKey }); return; }
       const vb = e.target.closest('[data-view]'); if (vb) { this.view = vb.dataset.view; App.render(true); return; }
       if (e.target.closest('[data-a=add]')) { EventModal.open(null, { date: today }); return; }
       if (e.target.closest('[data-a=addhol]')) { HolidayModal.open(null, { date: today }); return; }

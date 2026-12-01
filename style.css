@@ -712,6 +712,13 @@ body.ttp-drag, body.ttp-drag * { cursor: var(--ttp-cur, move) !important; user-s
 
 /* ---------- 큰 달력 ---------- */
 #main[data-page="calendar"] { padding-bottom: 0; }
+/* 달력 / 목록 전환 · 목록 보기는 다른 화면처럼 폭 제한 */
+.bc-mode { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.bc-mode button { border: 0; background: var(--surface); color: var(--ink-soft); padding: 7px 14px; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.bc-mode button + button { border-left: 1px solid var(--line-strong); }
+.bc-mode button:hover:not(.active) { color: var(--accent-ink); }
+.bc-mode button.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
+.bc-list { max-width: 1080px; padding-bottom: 70px; }
 .bc2 { --wh: 130px; --bar-top: 34px; --bar-h: 24px; background: var(--surface); border: 2px solid var(--frame); border-bottom: 0; border-radius: 12px 12px 0 0; overflow: hidden; }
 .bc2-wds { display: grid; grid-template-columns: repeat(7, 1fr); }
 .bc2 .bc-wd { padding: 9px 8px; font-size: 17px; font-weight: 800; color: var(--ink); }

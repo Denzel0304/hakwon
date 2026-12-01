@@ -433,12 +433,12 @@ const Exams = {
           const g = (n) => $(`[name=${n}]`, b).value;
           const r = this.evRange(g('school'), g('grade'), g('year'), g('semester'), g('kind'));
           if (r) { ds.value = this.dateText(r.start, r.end); dh.textContent = '일정에서 가져옴'; }
-          else if (ex && !ex.dateEv && ex.start) { ds.value = this.dateText(ex.start, ex.end); dh.textContent = '예전에 직접 입력한 날짜 · 일정 탭에 이 시험의 시험 일정을 등록하면 그 날짜로 바뀝니다'; }
-          else { ds.value = '미정'; dh.textContent = '일정 탭에 이 시험의 시험 일정을 등록하면 자동으로 들어옵니다'; }
+          else if (ex && !ex.dateEv && ex.start) { ds.value = this.dateText(ex.start, ex.end); dh.textContent = '예전에 직접 입력한 날짜 · 큰 달력에 이 시험의 시험 일정을 등록하면 그 날짜로 바뀝니다'; }
+          else { ds.value = '미정'; dh.textContent = '큰 달력에 이 시험의 시험 일정을 등록하면 자동으로 들어옵니다'; }
         };
         drawDates();
         ['school', 'grade', 'year', 'semester', 'kind'].forEach(n => { const x = $(`[name=${n}]`, b); x.addEventListener('input', drawDates); x.addEventListener('change', drawDates); });
-        const noEdit = (e) => { if (e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Escape')) return; e.preventDefault(); toast('시험 일정변경은 일정 탭에서 해주세요.'); };
+        const noEdit = (e) => { if (e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Escape')) return; e.preventDefault(); toast('시험 일정변경은 큰 달력에서 해주세요.'); };
         ds.addEventListener('mousedown', noEdit); ds.addEventListener('keydown', noEdit);
         const rb = $('[data-rbox]', b), gSel = $('[name=grade]', b);
         // 학교·학년·학기에 연결된 교과서를 추천하려고 함께 넘긴다
