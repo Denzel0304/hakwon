@@ -43,6 +43,40 @@ const Books = {
     return this.recsOfMat(mid).filter(r => r.status === 'ing').map(r => Store.get('students', r.studentId)).filter(Boolean);
   },
 
+  /* ---------- 반 제외 (⚙ 설정) ----------
+     설정 meta BKCFG { kind:'bk_cfg', off:{ read:[반ID], gram:[…], listen:[…], word:[…] } }
+     · 체크를 끈 영역 → 학생별 표에서 그 반 학생 칸에 '제외' 표시 · + 등록 버튼 숨김 (이미 등록된 교재는 그대로 보임)
+     · 4개 영역을 모두 끈 반 → 전체 반 보기에서 반 묶음째 숨김 (반 선택에서 그 반을 직접 고르면 보임) */
+  CFG_ID: 'BKCFG',
+  cfg() { return Object.assign({ off: {} }, Store.get('meta', this.CFG_ID) || {}); },
+  isExCls(cid, cat) { const o = this.cfg().off || {}; return !!cid && (o[cat] || []).includes(cid); },
+  isHiddenCls(cid) { return !!cid && BOOK_CATS.every(cat => this.isExCls(cid, cat)); },
+  cfgDlg() {
+    const all = Classes.sorted(Store.all('classes').filter(c => c.active !== false)), cur = this.cfg().off || {}, sets = {};
+    BOOK_CATS.forEach(k => { sets[k] = new Set(cur[k] || []); });
+    Modal.open({
+      title: '교재 설정', size: 'md', autofocus: false,
+      body: `<p class="small muted" style="margin-top:0">반마다 교재를 관리하는 영역만 체크하세요. 체크를 끈 영역은 그 반 학생 칸에 '제외'로 표시되고 등록 버튼이 숨겨집니다. (이미 등록된 교재는 그대로 보입니다 · 네 영역을 모두 끈 반은 전체 반 보기에서 숨기고, 반 선택에서 직접 고르면 보입니다)</p>
+        ${all.length ? `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>반</th>${BOOK_CATS.map(k => `<th>${this.catTag(k)}</th>`).join('')}</tr></thead><tbody>
+          ${all.map(c => `<tr><td class="nowrap">${Classes.dot(c)}<b>${esc(c.name)}</b></td>${BOOK_CATS.map(k => `<td><input type="checkbox" name="bko_${k}" value="${c.id}" ${sets[k].has(c.id) ? '' : 'checked'}></td>`).join('')}</tr>`).join('')}
+        </tbody></table></div>` : '<div class="empty small">진행 중인 반이 없습니다.</div>'}`,
+      buttons: [
+        { text: '취소' },
+        { text: '저장', cls: 'primary', primary: true, onClick: (m) => {
+          const off = {};
+          BOOK_CATS.forEach(k => {
+            const on = new Set($$(`[name=bko_${k}]:checked`, m.body).map(i => i.value));
+            const keep = [...sets[k]].filter(id => !all.some(c => c.id === id));   // 종료된 반의 설정은 그대로
+            off[k] = keep.concat(all.filter(c => !on.has(c.id)).map(c => c.id));
+          });
+          Store.put('meta', Object.assign({ id: this.CFG_ID, kind: 'bk_cfg', createdAt: new Date().toISOString() }, Store.get('meta', this.CFG_ID) || {}, { off, updatedAt: new Date().toISOString() }));
+          toast('설정을 저장했습니다');
+          App.render();
+        } },
+      ],
+    });
+  },
+
   /* ---------- 반 교재 자동 등록 (독해·문법) ----------
      시험+교재 › 일반 교재에서 독해·문법 교재에 반을 지정하면, 그 반 학생(등원 예정 포함)에게 학생 교재를 자동으로 만든다.
      · 그 반·분류의 '지금 교재' = 그 반에 가장 늦게 연결된 교재 (연결일: 교재의 clsFrom[반ID], 없으면 교재 만든 날)
@@ -221,7 +255,7 @@ const Books = {
   },
 
   headHtml() {
-    return `<div class="page-head"><h1>교재</h1><button class="btn primary" data-a="add">+ 교재 등록</button></div>
+    return `<div class="page-head"><h1>교재</h1>${this.view === 'student' ? '<button type="button" class="btn sm" data-a="cfg" title="반마다 교재를 관리하지 않는 영역(독해·문법·듣기·단어)을 고릅니다">⚙ 설정</button>' : ''}<button class="btn primary" data-a="add">+ 교재 등록</button></div>
       <div class="tabs"><button data-view="student" class="${this.view === 'student' ? 'active' : ''}">학생별</button><button data-view="book" class="${this.view === 'book' ? 'active' : ''}">교재별<span class="cnt">${NP.genMats().length}</span></button></div>`;
   },
 
@@ -252,6 +286,9 @@ const Books = {
         return this.flt === 'none' ? !ing.length : ing.some(r => this.over(r));
       });
     const clsList = Classes.sorted(Store.all('classes').filter(c => c.active !== false));
+    // ⚙ 설정에서 네 영역을 모두 끈 반은 전체 반 보기에서 숨김 (반 선택에서 직접 고르면 보임)
+    const grps = this.groupByClass(list, this.cls).filter(g => this.cls || !(g.c && this.isHiddenCls(g.c.id)));
+    const shownN = grps.reduce((n, g) => n + g.list.length, 0);
     let h = `<div class="page-narrow">${this.headHtml()}
       <div class="toolbar">
         <input type="search" data-bks="q" placeholder="학생 이름, 학교 검색" value="${esc(this.q)}" style="width:190px">
@@ -260,13 +297,13 @@ const Books = {
         <select data-f="cls"><option value="">전체 반</option>${clsList.map(c => `<option value="${c.id}" ${this.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
         <select data-f="grade">${gradeOptions(this.grade, '전체 학년')}</select>
         <select data-f="flt">${[['', '모든 학생'], ['none', '진행 교재 없음'], ['over', '예정일 지난 교재']].map(([k, t]) => `<option value="${k}" ${this.flt === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <span class="muted small">${list.length}명</span>
+        <span class="muted small">${shownN}명</span>
       </div>`;
-    if (!list.length) {
-      h += `<div class="panel"><div class="empty">${all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다.'}</div></div>`;
+    if (!shownN) {
+      h += `<div class="panel"><div class="empty">${list.length ? '설정에서 숨긴 반의 학생만 있습니다. (반 선택에서 그 반을 고르면 보입니다)' : all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다.'}</div></div>`;
     } else {
       h += `<div class="tbl-wrap"><table class="tbl compact bk-tbl"><thead><tr><th>이름</th><th>수강반</th>${BOOK_CATS.map(c => `<th>${this.catTag(c)}</th>`).join('')}<th class="num">끝낸 교재</th></tr></thead><tbody>`;
-      this.groupByClass(list, this.cls).forEach(g => {
+      grps.forEach(g => {
       h += `<tr class="bk-grp"><td colspan="7">${g.c ? `${Classes.dot(g.c)}<b>${esc(g.c.name)}</b>${g.c.active === false ? ' <span class="badge gray">종료</span>' : ''}` : '<b>수강 중인 반 없음</b>'} <span class="small muted">${g.list.length}명</span></td></tr>`;
       g.list.forEach(s => {
         const cls = Students.activeClassesOf(s.id).map(c => c.name).join(', ');
@@ -275,9 +312,10 @@ const Books = {
           <td class="small">${esc(cls) || '<span class="muted">-</span>'}</td>`;
         BOOK_CATS.forEach(cat => {
           const ing = this.ingOf(s.id, cat);
+          const ex = g.c && this.isExCls(g.c.id, cat);             // ⚙ 설정에서 이 반은 관리하지 않는 영역
           h += `<td class="bk-cell${ing.length ? ' has' : ''}">${ing.map(r => `<div class="bk-item ${cat}${this.over(r) ? ' over' : ''}" data-r="${r.id}" title="${esc(this.nameOf(r))}${r.memo ? '\n' + esc(firstLine(r.memo)) : ''}">
               <b>${highlight(this.nameOf(r), this.bq)}</b><span class="d">${this.sd(r.start)}~${r.plan ? (this.over(r) ? ' <em>' + this.sd(r.plan) + ' 예정</em>' : ' ' + this.sd(r.plan) + ' 예정') : ''}${r.memo ? ' · 메모' : ''}</span></div>`).join('')}
-            <button type="button" class="bk-add" data-add="${s.id}|${cat}" title="${BOOK_CAT[cat]} 교재 등록">+</button></td>`;
+            ${ex ? (ing.length ? '' : `<span class="bk-ex" title="⚙ 설정에서 이 반은 ${BOOK_CAT[cat]} 교재를 관리하지 않도록 했습니다">제외</span>`) : `<button type="button" class="bk-add" data-add="${s.id}|${cat}" title="${BOOK_CAT[cat]} 교재 등록">+</button>`}</td>`;
         });
         h += `<td class="num"><button type="button" class="bk-cnt" data-open="${s.id}">${doneN || '-'}</button></td></tr>`;
       });
@@ -305,6 +343,7 @@ const Books = {
 
   commonClick(e) {
     if (e.target.closest('[data-a=add]')) { this.openRec(null, {}); return true; }
+    if (e.target.closest('[data-a=cfg]')) { this.cfgDlg(); return true; }
     const v = e.target.closest('[data-view]');
     if (v) { if (this.view !== v.dataset.view) { this.view = v.dataset.view; App.render(true); } return true; }
     return false;
@@ -729,6 +768,7 @@ const Books = {
 .bk-add:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
 .bk-cell.has .bk-add { opacity: 0; }
 .bk-tbl tr:hover .bk-cell.has .bk-add, .bk-cell.has .bk-add:focus-visible { opacity: 1; }
+.bk-ex { display: inline-block; font-size: 12px; font-weight: 500; line-height: 19px; padding: 0 8px; border-radius: 9px; background: #F3F0FA; color: #7A6AA6; box-shadow: inset 0 0 0 1px #D9D1EE; cursor: default; }   /* 제외: 연보라 (SMS 신규생 탭과 같은 색) */
 .bk-cnt { border: 0; background: transparent; color: var(--accent-ink); font-weight: 600; cursor: pointer; padding: 2px 6px; border-radius: 5px; }
 .bk-cnt:hover { background: var(--accent-soft); }
 .bk-sec { margin-bottom: 14px; }
