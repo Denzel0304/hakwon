@@ -22,8 +22,8 @@ const MockTest = {
   VAR_TYPES: new Set(['grammar', 'gbox', 'vocab', 'vbox', 'blank', 'irrelevant']),
   DEFAULT: { gist: 1, topic: 1, title: 2, implication: 2, mismatch: 2, grammar: 2, vocab: 2, blank: 4, irrelevant: 1, order: 2, insert: 1, summary: 2 },   // 기본 틀 22문항 (처음 분석한 주성고 기출 기준)
   RATIOS: [0, 0.3, 0.5],
-  // 배점: 문항마다 3.5~4.9점 (0.1 단위), 합 = 총점. 쉬움 < 보통 < 어려움, 변형(약·중·강)과 핵심 빈칸은 조금 더 — 그 위에 무작위로 흔들어 같은 유형도 점수가 다를 수 있음
-  PT_LO: 3.5, PT_HI: 4.9, PT_DEF: 100,
+  // 배점: 평균 ± 0.6점 범위를 0.1점 계단으로 고르게 (합 = 총점). 줄 세우는 순서만 쉬움 < 보통 < 어려움, 변형(약·중·강)·핵심 빈칸은 조금 더 + 무작위
+  PT_SPREAD: 0.6, PT_DEF: 100,
   TIER: { match: -0.35, mismatch: -0.35, claim: -0.35, gist: -0.35, topic: -0.35, title: -0.35,
           vocab: 0, vbox: 0, gbox: 0, irrelevant: 0, implication: 0,
           grammar: 0.3, blank: 0.3, order: 0.3, insert: 0.3, summary: 0.3 },
@@ -56,34 +56,31 @@ const MockTest = {
   loadCounts() { const t = this.tplOf(this.school); this.counts = Object.assign({}, t ? t.counts : this.DEFAULT); this.pts = t && t.pts != null ? +t.pts : this.PT_DEF; },
 
   /* ---------- 배점 ---------- */
-  // items(인쇄 순서) → { scores:[점수] | null, err } — 0.1점(정수 1)로 계산해 합을 총점에 정확히 맞춘다
+  // items(인쇄 순서) → { scores:[점수] | null, err } — 계단식 (사용자 2026-12-03)
+  //   평균(총점 ÷ 문항 수) ± PT_SPREAD 범위를 0.1점 단위로 고르게 나눈 계단을 만들고,
+  //   쉬운 문항부터 줄 세워 (유형 난이도 + 변형 가산 + 핵심 빈칸 + 무작위) 낮은 칸부터 차례로 준다 → 한 점수에 몰리지 않음
+  //   반올림으로 남는 0.1점은 가운데 문항부터 고쳐 합을 총점에 정확히 맞춘다
   scoreItems(items, total, seed) {
-    const n = items.length, T = Math.round((+total || 0) * 10), lo = Math.round(this.PT_LO * 10), hi = Math.round(this.PT_HI * 10);
+    const n = items.length, T = Math.round((+total || 0) * 10);
     if (!n || T <= 0) return { scores: null, err: '' };
-    if (n * lo > T || n * hi < T) {
-      const a = Math.ceil(T / hi), z = Math.floor(T / lo);
-      return { scores: null, err: `${n}문항으로는 총점 ${T / 10}점을 ${this.PT_LO}~${this.PT_HI}점으로 나눌 수 없어 배점을 넣지 않았어요 (${a}~${z}문항이면 돼요).` };
-    }
+    const m = T / n;                                                  // 평균 (0.1점 단위)
+    const sp = Math.min(this.PT_SPREAD * 10, Math.max(0, m - 1));     // 최저가 0.1점 아래로 내려가지 않게
+    const steps = items.map((_, i) => Math.round(n === 1 ? m : m - sp + (2 * sp) * i / (n - 1)));
     const rnd = Inserts.rng(seed * 31 + 7);
-    const raw = items.map(x => (this.TIER[x.type] || 0) + (this.VAR_ADD[x.v] || 0)
+    const key = items.map(x => (this.TIER[x.type] || 0) + (this.VAR_ADD[x.v] || 0)
       + (x.type === 'blank' && x.it && x.it.level === 'core' ? 0.1 : 0) + (rnd() - 0.5) * 0.5);
-    const mr = raw.reduce((s, v) => s + v, 0) / n;
-    const t = raw.map(v => T / n + (v - mr) * 10);                 // 목표 (0.1점 단위)
-    const s = t.map(v => Math.min(hi, Math.max(lo, Math.round(v))));
-    const tie = items.map(() => rnd());
-    let diff = T - s.reduce((a, v) => a + v, 0);
-    while (diff !== 0) {
-      const up = diff > 0;
-      let bi = -1;
-      s.forEach((v, i) => {
-        if (up ? v >= hi : v <= lo) return;
-        if (bi < 0) { bi = i; return; }
-        const d = (t[i] - v) - (t[bi] - s[bi]);
-        if (up ? (d > 0 || (d === 0 && tie[i] < tie[bi])) : (d < 0 || (d === 0 && tie[i] < tie[bi]))) bi = i;
-      });
-      if (bi < 0) break;
-      s[bi] += up ? 1 : -1; diff += up ? -1 : 1;
+    const rank = items.map((_, i) => i).sort((a, b) => key[a] - key[b]);   // 쉬운 문항 → 어려운 문항
+    const byRank = steps.slice();
+    let diff = T - byRank.reduce((a, v) => a + v, 0);
+    const mid = (n - 1) / 2;
+    const near = byRank.map((_, i) => i).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b);
+    for (let k = 0; diff !== 0 && k < n * 20; k++) {
+      const j = near[k % n];
+      if (diff < 0 && byRank[j] <= 1) continue;
+      byRank[j] += diff > 0 ? 1 : -1; diff += diff > 0 ? -1 : 1;
     }
+    const s = new Array(n);
+    rank.forEach((idx, r) => { s[idx] = byRank[r]; });
     return { scores: s.map(v => v / 10), err: '' };
   },
 
@@ -413,7 +410,7 @@ const MockTest = {
         <button type="button" class="btn sm" data-mxa="tplreset">되돌리기</button>
         ${this.school ? `<button type="button" class="btn sm" data-mxa="tplsave">${saved ? '이 학교·학년 틀 덮어쓰기' : '이 학교·학년 틀로 저장'}</button>` : ''}
         ${saved ? '<button type="button" class="btn sm ghost danger" data-mxa="tpldel">틀 삭제</button>' : ''}</div>
-      <p class="pr-hint">배점은 문항마다 ${this.PT_LO}~${this.PT_HI}점(0.1점 단위)으로 나눠 합을 총점에 맞춰요. 쉬운 유형은 낮게, 어려운 유형·변형 문항은 높게 — 그 안에서는 무작위예요 ("다시 뽑기"로 바뀜). 총점을 0으로 두면 배점 없이 나와요.</p>
+      <p class="pr-hint">배점은 평균(총점 ÷ 문항 수) ±${this.PT_SPREAD}점 안에서 0.1점 계단으로 고르게 나눠 합을 총점에 맞춰요. 쉬운 유형은 낮은 칸, 어려운 유형·변형 문항은 높은 칸 — 순서에는 무작위가 섞여요 ("다시 뽑기"로 바뀜). 총점을 0으로 두면 배점 없이 나와요.</p>
       <p class="mx-warn" data-mxwarn>${esc(this.warnHtml(c))}</p>
       <p class="pr-hint">${this.school ? (saved ? `${esc(this.school)} 틀 (저장됨)` : `${esc(this.school)}은(는) 저장된 틀이 없어 기본 틀(22문항)로 시작했어요. 숫자를 고치고 저장하면 다음부터 그 틀을 써요.`) : '기본 틀(22문항)이에요. 학교 시험이나 학교·학년을 고르면 그 틀을 쓰고 저장할 수 있어요.'} 지문이 모자라면 답이 새지 않는 쪽을 먼저 지키고, 문항 수는 다른 유형으로 채워요.</p>`;
   },
