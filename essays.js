@@ -67,7 +67,7 @@ const Essays = {
       return l.length ? `<optgroup label="${MAT_TYPE[t]}">${l.map(opt).join('')}</optgroup>` : '';
     }).join('')}</select>
       <span class="muted small">고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트</span><span style="flex:1"></span>
-      <button class="btn primary" data-wa="print">인쇄</button></div>`;
+      <button class="btn primary" data-wa="print">인쇄</button><button class="btn" data-wa="extract" title="고른 문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 서술형 문제를 만들 때 씁니다">추출하기</button></div>`;
     if (!m) h += this.overviewHtml(mats);
     else h += this.matHtml(m);
     main.innerHTML = h;
@@ -148,6 +148,7 @@ const Essays = {
     if (!b || b.disabled) return;
     const a = b.dataset.wa, m = NP.mat(this.matId);
     if (a === 'print') { this.openPrint(); return; }
+    if (a === 'extract') { this.openExtract(); return; }
     if (!m) return;
     if (a === 'addnum') { this.addNum(main); return; }
     if (a === 'gadd') { this.addGroup(m); return; }
@@ -453,6 +454,120 @@ const Essays = {
     }).join('');
   },
 
+  /* =========================================================
+     추출하기 (2026-12-03) — 고른 하위 항목의 문장을 JSON 으로 내려받음 → Claude 로 서술형 문제를 만들 때 원본으로 씀
+     · 범위 고르기는 인쇄 창과 같은 선택(this.sel)을 함께 씀. 학교 시험을 고르면 그 시험 범위의 항목이 골라짐
+     · 파일: { format:'mg77-essay-src-v1', exportedAt, exam|null, nGroups, nSents,
+               groups:[{ matId, type, typeName, mat, year, month, grade, num | unit·part, label, sents:[{ id, no, en, ko }] }] }
+     ========================================================= */
+  exFormat: 'mg77-essay-src-v1',
+  exExamId: '',
+  // 진행 중인 학교 시험 중 서술형 문장이 있는 교재가 범위에 든 것
+  exExams() {
+    const has = new Set(this.printMats().map(x => x.m.id));
+    return Store.all('exams').filter(e => !e.done && (e.items || []).some(it => has.has(it.matId)))
+      .sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')) || ko(schoolShort(a.school), schoolShort(b.school)));
+  },
+  exExamLabel(e) { return `${schoolShort(e.school)} ${gradeLabel(e.grade)} · ${e.year}년 ${e.semester}학기 ${EXAM_KIND[e.kind] || ''}`.trim(); },
+  // 시험 범위 → 하위 항목 id (모의고사: 범위 번호, 교과서·부교재: 범위의 과·강에 든 항목 전부)
+  exExamGids(e) {
+    const out = new Set(), pm = this.printMats();
+    (e.items || []).forEach(it => {
+      const x = pm.find(y => y.m.id === it.matId); if (!x) return;
+      if (this.isMock(x.m)) { const ns = new Set((it.nums || []).map(Number)); x.gs.forEach(g => { if (!ns.size || ns.has(+g.num)) out.add(g.id); }); }
+      else { const us = new Set((it.units || []).map(u => u.id)); x.gs.forEach(g => { if (us.has(g.unitId)) out.add(g.id); }); }
+    });
+    return out;
+  },
+  exSumText() {
+    let ng = 0, ns = 0;
+    this.printMats().forEach(({ gs }) => gs.forEach(g => { if (this.sel.has(g.id)) { ng++; ns += g.sents.length; } }));
+    return ng ? `${ng}개 항목 · ${ns}문장을 추출해요.` : '추출할 항목을 고르세요.';
+  },
+  exData() {
+    const ex = this.exExamId ? Store.get('exams', this.exExamId) : null;
+    const groups = [];
+    this.printMats().forEach(({ m, gs }) => gs.forEach(g => {
+      if (!this.sel.has(g.id)) return;
+      const mock = this.isMock(m);
+      const r = { matId: m.id, type: m.type, typeName: MAT_TYPE[m.type], mat: NP.matName(m) };
+      if (m.year) r.year = m.year;
+      if (m.month) r.month = m.month;
+      if (m.grade) r.grade = gradeLabel(m.grade);
+      if (mock) r.num = g.num; else { r.unit = this.unitLabel(m, g); r.part = g.name; }
+      r.label = `${NP.shortName(m)} ${this.gLabel(m, g)}`;
+      r.sents = g.sents.map((s, j) => ({ id: s.id, no: j + 1, en: s.en, ko: s.ko }));
+      groups.push(r);
+    }));
+    return {
+      format: this.exFormat, exportedAt: new Date().toISOString(),
+      exam: ex ? { school: ex.school, grade: gradeLabel(ex.grade), year: ex.year, semester: ex.semester, kind: EXAM_KIND[ex.kind] || '' } : null,
+      nGroups: groups.length, nSents: groups.reduce((n, g) => n + g.sents.length, 0), groups,
+    };
+  },
+  exDownload() {
+    const d = this.exData();
+    if (!d.nSents) { toast('추출할 항목을 고르세요.'); return false; }
+    const ex = this.exExamId ? Store.get('exams', this.exExamId) : null;
+    const tag = ex ? `${schoolShort(ex.school)}${gradeLabel(ex.grade)}_${ex.year}-${ex.semester}${EXAM_KIND[ex.kind] || ''}` : `${d.nSents}문장`;
+    const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `서술형문장_${tag}_${todayStr()}.json`.replace(/[\\/:*?"<>|\s]+/g, '');
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(`${d.nGroups}개 항목 · ${d.nSents}문장을 추출했습니다`);
+    return true;
+  },
+  openExtract() {
+    const pm = this.printMats();
+    if (!pm.length) { toast('추출할 문장이 없습니다. 먼저 문장을 등록하세요.'); return; }
+    const live = new Set(pm.reduce((a, x) => a.concat(x.gs.map(g => g.id)), []));
+    [...this.sel].forEach(id => { if (!live.has(id)) this.sel.delete(id); });
+    if (this.exExamId && !Store.get('exams', this.exExamId)) this.exExamId = '';
+    const exs = this.exExams();
+    const body = `<div class="wx-pside">
+        ${exs.length ? `<label class="pr-fld"><span>학교 시험 범위로 고르기</span><select data-wxexam style="width:100%"><option value="">직접 고르기</option>${exs.map(e => `<option value="${esc(e.id)}" ${e.id === this.exExamId ? 'selected' : ''}>${esc(this.exExamLabel(e))}</option>`).join('')}</select></label>` : ''}
+        <div class="wx-psbtn" style="margin-top:8px"><button type="button" class="btn sm" data-wxa="all">전체 선택</button><button type="button" class="btn sm" data-wxa="none">선택 해제</button></div>
+        <div class="wx-pslist wx-exlist" data-wrsel>${this.selHtml()}</div>
+        <p class="pr-hint" data-wxsum>${esc(this.exSumText())}</p>
+        <p class="pr-hint">교재 · 연도 · 번호(과·강) · 문장 · 해석이 JSON 파일로 저장돼요. 인쇄 창과 같은 선택을 써요.</p></div>`;
+    Modal.open({
+      title: '서술형 문장 추출', size: 'lg', body, autofocus: false,
+      onMount: (b) => {
+        const syncIndet = () => $$('[data-indet]', b).forEach(x => { x.indeterminate = true; });
+        const refresh = () => {
+          const box = $('[data-wrsel]', b), top = box.scrollTop;
+          box.innerHTML = this.selHtml(); box.scrollTop = top; syncIndet();
+          $('[data-wxsum]', b).textContent = this.exSumText();
+        };
+        syncIndet();
+        b.addEventListener('click', (e) => {
+          const chip = e.target.closest('[data-wsg]');
+          if (chip) { const id = chip.dataset.wsg; if (this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); refresh(); return; }
+          const bt = e.target.closest('[data-wxa]'); if (!bt) return;
+          if (bt.dataset.wxa === 'all') this.printMats().forEach(x => x.gs.forEach(g => this.sel.add(g.id)));
+          else this.sel.clear();
+          refresh();
+        });
+        b.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.matches('[data-wsm]')) {
+            const x = this.printMats().find(y => y.m.id === t.dataset.wsm);
+            if (x) x.gs.forEach(g => { if (t.checked) this.sel.add(g.id); else this.sel.delete(g.id); });
+            refresh();
+          } else if (t.matches('[data-wxexam]')) {
+            this.exExamId = t.value;
+            const ex = t.value ? Store.get('exams', t.value) : null;
+            if (ex) { this.sel = this.exExamGids(ex); if (!this.sel.size) toast('이 시험 범위에 등록된 서술형 문장이 없어요.'); }
+            refresh();
+          }
+        });
+      },
+      buttons: [{ text: '닫기' }, { text: 'JSON으로 추출', cls: 'primary', primary: true, onClick: () => this.exDownload() }],
+    });
+  },
+
   /* ---------- 종이 ---------- */
   // 머리글: 표지+양식 › 시험지·노트와 같은 모양 (학원명 · 날짜 · 이름)
   headHtml(nm) {
@@ -630,6 +745,7 @@ const Essays = {
 .wx-psu { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0 0 22px; }
 .wx-psul { flex: none; min-width: 44px; font-size: 12.5px; color: var(--ink-soft); padding-top: 6px; }
 .wx-psm > .np-chips { margin-left: 22px; }
+.wx-exlist { max-height: min(52vh, 460px); }
 .wx-pview { min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-2); padding: 12px 14px; }
 .wx-pv-h { font-size: 13px; font-weight: 700; color: var(--ink-soft); margin-bottom: 10px; }
 .wx-pv-grid { display: flex; flex-wrap: wrap; gap: 16px; }
