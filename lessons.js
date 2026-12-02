@@ -2396,8 +2396,8 @@ const ProgressSum = {
 const Makeups = {
   tab: 'open',
   q: '',
-  mTog: {},               // 완료·전체 탭: 직접 접거나 편 달 { '탭|2026-12': true/false } (앱을 켜 둔 동안 기억)
-  ex: new Set(),          // 완료·전체 탭: 카드로 펼쳐 본 결석 (makeup id)
+  mTog: {},               // 완료 탭: 직접 접거나 편 달 { '탭|2026-12': true/false } (앱을 켜 둔 동안 기억)
+  ex: new Set(),          // 완료 탭: 카드로 펼쳐 본 결석 (makeup id)
   id(lessonId, sid) { return 'M_' + lessonId + '_' + sid; },
   absKey(sid, date) { return 'AB_' + sid + '_' + compactDate(date); },
   // 이 반·날짜·학생의 결석 예정 기록 (없으면 null)
@@ -3107,7 +3107,7 @@ const Makeups = {
     this._rtT = setTimeout(() => { try { this.retSync(); } catch (e) { console.warn('[mg77] 첫 등원 할일 처리 실패', e); } }, 1500);
   },
 
-  /* 완료·전체 탭: 결석일의 달별 묶음 (상담 페이지와 같은 접기·펼치기)
+  /* 완료 탭: 결석일의 달별 묶음 (상담 페이지와 같은 접기·펼치기)
      list: 결석일 최신순 · card(o): 자세한 카드 html · all: 모든 달 펼침 (검색 중)
      달 기본값: 가장 최근 달 · 이번 달만 펼침 / 직접 접거나 편 달은 mTog에 기억 (탭마다 따로)
      한 줄 = 결석일 · 이름(학교학년) · 반 · 상태 · 보강일 · 보강 메모 → 누르면 그 자리에서 카드로 펼침 (ex에 기억) */
@@ -3121,7 +3121,9 @@ const Makeups = {
     });
     const thisYm = todayStr().slice(0, 7);
     const ST = { done: ['green', '보강 완료'], info: ['gray', '안내 완료'], plan: ['orange', '예정'], none: ['red', '미지정'] };
-    return '<div class="panel co-wrap mk-months">' + groups.map((g, i) => {
+    // 열 이름 (한 줄 목록과 같은 칸 나눔)
+    const head = '<div class="mk-row mk-head"><span>결석일</span><span>이름</span><span>반</span><span>상태</span><span>보강일</span><span>보강 메모</span><span></span></div>';
+    return '<div class="panel co-wrap mk-months">' + head + groups.map((g, i) => {
       const tk = this.tab + '|' + g.ym;
       const on = tk in this.mTog ? this.mTog[tk] : (all || i === 0 || g.ym === thisYm);
       const lab = g.ym ? `${+g.ym.slice(0, 4)}년 ${+g.ym.slice(5, 7)}월` : '날짜 없음';
@@ -3148,17 +3150,17 @@ const Makeups = {
     const all = this.collect();
     const groups = this.preGroups(all);
     const past = all.filter(o => !o.fut);
-    const cnt = { pre: groups.length, open: 0, done: 0, all: past.length };
+    const cnt = { pre: groups.length, open: 0, done: 0 };
     past.forEach(o => { if (mkDone(o.status)) cnt.done++; else cnt.open++; });
     const q = this.q.trim();
     let h = `<div class="page-head"><h1>결석+보강</h1><button class="btn primary" data-absadd>+ 결석 예정 등록</button></div>
-      <div class="tabs">${[['pre', '결석 예정'], ['open', '처리 필요'], ['done', '완료'], ['all', '전체']].map(([k, t]) => `<button data-tab="${k}" class="${this.tab === k ? 'active' : ''}">${t}<span class="cnt">${cnt[k]}</span></button>`).join('')}</div>
+      <div class="tabs">${[['pre', '결석 예정'], ['open', '처리 필요'], ['done', '완료']].map(([k, t]) => `<button data-tab="${k}" class="${this.tab === k ? 'active' : ''}">${t}<span class="cnt">${cnt[k]}</span></button>`).join('')}</div>
       <div class="toolbar"><input type="search" data-q placeholder="학생 이름, 반 이름 검색" value="${esc(this.q)}" style="width:260px"></div>`;
     let list = [];
     if (this.tab === 'pre') {
       h += this.preHtml(groups.filter(g => !q || g.s.name.includes(q) || g.items.some(o => o.c && o.c.name.includes(q))));
     } else {
-      list = past.filter(o => this.tab === 'all' || (this.tab === 'open' ? ['none', 'plan'].includes(o.status) : mkDone(o.status)))   // 완료 탭: 안내 완료 + 보강 완료
+      list = past.filter(o => (this.tab === 'open' ? ['none', 'plan'].includes(o.status) : mkDone(o.status)))   // 완료 탭: 안내 완료 + 보강 완료
         .filter(o => !q || o.s.name.includes(q) || (o.c && o.c.name.includes(q)));
       if (this.tab === 'open') list.sort((a, b) => (a.status === 'plan' ? 0 : 1) - (b.status === 'plan' ? 0 : 1) || ko(a.mk && a.mk.date, b.mk && b.mk.date) || ko(b.l.date, a.l.date));
       else list.sort((a, b) => ko(b.l.date, a.l.date));
@@ -3188,7 +3190,7 @@ const Makeups = {
           <input type="text" data-mf="memo" value="${esc(mk.memo || '')}" placeholder="보강 메모"></div></div>`;
     };
     if (this.tab === 'open') list.forEach(o => { h += card(o); });
-    else if (list.length) h += this.monthHtml(list, card, !!q);    // 완료·전체: 결석일의 달별 묶음 · 한 줄 목록 (누르면 그 자리에서 카드로 펼침)
+    else if (list.length) h += this.monthHtml(list, card, !!q);    // 완료: 결석일의 달별 묶음 · 한 줄 목록 (누르면 그 자리에서 카드로 펼침)
     main.innerHTML = h;
     const byKey = {}; list.forEach(o => { byKey[this.id(o.l.id, o.s.id)] = o; });
     if (this.tab === 'pre') groups.forEach(g => g.items.forEach(o => { byKey[this.id(o.l.id, o.s.id)] = o; }));   // 결석 예정의 보강 입력줄

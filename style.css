@@ -709,7 +709,7 @@ body.ttp-drag, body.ttp-drag * { cursor: var(--ttp-cur, move) !important; user-s
 .mk-copy .k { color: var(--ink-soft); font-weight: 700; margin-right: 6px; }
 .mk-ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .mk-ctl input[type=text] { flex: 1; min-width: 160px; }
-/* 결석+보강 완료·전체 탭: 달별 묶음 안의 한 줄 목록 (누르면 카드로 펼침) */
+/* 결석+보강 완료 탭: 달별 묶음 안의 한 줄 목록 (누르면 카드로 펼침) · 맨 위 열 이름 줄 */
 .mk-rows { padding: 2px 0 6px; }
 .mk-row { display: grid; grid-template-columns: 78px minmax(150px, 1.1fr) minmax(90px, 1fr) 150px 110px minmax(0, 1.4fr) 16px; align-items: center; gap: 10px;
   padding: 7px 8px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
@@ -719,6 +719,8 @@ body.ttp-drag, body.ttp-drag * { cursor: var(--ttp-cur, move) !important; user-s
 .mk-r-d { font-weight: 700; }
 .mk-r-s { display: flex; gap: 4px; }
 .mk-r-card { padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+.mk-row.mk-head { cursor: default; padding-top: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.mk-row.mk-head:hover { background: transparent; }
 
 /* ---------- 큰 달력 ---------- */
 #main[data-page="calendar"] { padding-bottom: 0; }
