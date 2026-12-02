@@ -2396,6 +2396,8 @@ const ProgressSum = {
 const Makeups = {
   tab: 'open',
   q: '',
+  mTog: {},               // 완료·전체 탭: 직접 접거나 편 달 { '탭|2026-12': true/false } (앱을 켜 둔 동안 기억)
+  ex: new Set(),          // 완료·전체 탭: 카드로 펼쳐 본 결석 (makeup id)
   id(lessonId, sid) { return 'M_' + lessonId + '_' + sid; },
   absKey(sid, date) { return 'AB_' + sid + '_' + compactDate(date); },
   // 이 반·날짜·학생의 결석 예정 기록 (없으면 null)
@@ -3105,6 +3107,43 @@ const Makeups = {
     this._rtT = setTimeout(() => { try { this.retSync(); } catch (e) { console.warn('[mg77] 첫 등원 할일 처리 실패', e); } }, 1500);
   },
 
+  /* 완료·전체 탭: 결석일의 달별 묶음 (상담 페이지와 같은 접기·펼치기)
+     list: 결석일 최신순 · card(o): 자세한 카드 html · all: 모든 달 펼침 (검색 중)
+     달 기본값: 가장 최근 달 · 이번 달만 펼침 / 직접 접거나 편 달은 mTog에 기억 (탭마다 따로)
+     한 줄 = 결석일 · 이름(학교학년) · 반 · 상태 · 보강일 · 보강 메모 → 누르면 그 자리에서 카드로 펼침 (ex에 기억) */
+  monthHtml(list, card, all) {
+    const groups = [];
+    list.forEach(o => {
+      const ym = isYmd(o.l.date) ? o.l.date.slice(0, 7) : '';
+      let g = groups[groups.length - 1];
+      if (!g || g.ym !== ym) groups.push(g = { ym, items: [] });
+      g.items.push(o);
+    });
+    const thisYm = todayStr().slice(0, 7);
+    const ST = { done: ['green', '보강 완료'], info: ['gray', '안내 완료'], plan: ['orange', '예정'], none: ['red', '미지정'] };
+    return '<div class="panel co-wrap mk-months">' + groups.map((g, i) => {
+      const tk = this.tab + '|' + g.ym;
+      const on = tk in this.mTog ? this.mTog[tk] : (all || i === 0 || g.ym === thisYm);
+      const lab = g.ym ? `${+g.ym.slice(0, 4)}년 ${+g.ym.slice(5, 7)}월` : '날짜 없음';
+      const n = {}; g.items.forEach(o => { n[o.status] = (n[o.status] || 0) + 1; });
+      const sum = ['done', 'info', 'plan', 'none'].filter(k => n[k]).map(k => `${ST[k][1]} ${n[k]}`).join(' · ');
+      return `<div class="co-m${on ? ' on' : ''}"><button type="button" class="co-mh" data-mkmon="${esc(g.ym)}"><span class="co-ar">${on ? '▼' : '▶'}</span><b>${lab}</b><span class="small soft">${g.items.length}건${sum ? ' · ' + sum : ''}</span></button>
+        ${on ? `<div class="mk-rows">${g.items.map(o => {
+          const mk = o.mk || {}, key = this.id(o.l.id, o.s.id), open = this.ex.has(key);
+          const st = ST[o.status] || ST.none, left = this.mine(o).left;
+          return `<div class="mk-row${open ? ' open' : ''}${mkDone(o.status) ? ' done' : ''}" data-mkrow="${key}" title="${open ? '눌러서 접기' : '눌러서 자세히 보기'}">
+            <span class="mk-r-d">${fmtMD(o.l.date)}</span>
+            <span class="mk-r-n"><b>${esc(o.s.name)}</b><span class="tag">${esc(stTag(o.s))}</span>${o.s.status !== 'active' ? Students.statusBadge(o.s) : ''}</span>
+            <span class="mk-r-c soft small">${esc(o.c ? o.c.name : '(삭제된 반)')}</span>
+            <span class="mk-r-s"><span class="badge ${st[0]}">${st[1]}</span>${left ? `<span class="badge orange" title="미전달 자료">자료 ${left}</span>` : ''}</span>
+            <span class="mk-r-m small">${isYmd(mk.date) ? esc(fmtMD(mk.date) + (mk.time ? ' ' + mk.time : '')) : '<span class="muted">-</span>'}</span>
+            <span class="mk-r-memo small soft">${esc(mk.memo || '')}</span>
+            <span class="co-ar">${open ? '▲' : '▼'}</span></div>
+            ${open ? `<div class="mk-r-card">${card(o)}</div>` : ''}`;
+        }).join('')}</div>` : ''}</div>`;
+    }).join('') + '</div>';
+  },
+
   render(main) {
     const all = this.collect();
     const groups = this.preGroups(all);
@@ -3125,11 +3164,11 @@ const Makeups = {
       else list.sort((a, b) => ko(b.l.date, a.l.date));
       if (!list.length) h += `<div class="panel"><div class="empty">${past.length ? '해당하는 보강이 없습니다.' : '결석 기록이 없습니다.'}</div></div>`;
     }
-    list.forEach(o => {
+    const card = (o) => {
       const mk = o.mk || {};
       const key = this.id(o.l.id, o.s.id);
       const my = this.mine(o);                 // 학교가 섞인 반: 이 학생 학교 것만
-      h += `<div class="mk-card ${mkDone(o.status) ? 'done' : ''}" data-key="${key}">
+      return `<div class="mk-card ${mkDone(o.status) ? 'done' : ''}" data-key="${key}">
         <div class="mk-top"><span class="who">${esc(o.s.name)}</span><span class="tag">${esc(stTag(o.s))}</span>
           ${o.s.status !== 'active' ? Students.statusBadge(o.s) : ''}
           <span class="badge red">결석 ${fmtMD(o.l.date)}</span>${mk.pre ? '<span class="badge gray" title="미리 등록한 결석 예정">예정</span>' : ''}${o.status === 'done' ? '<span class="badge green" title="따로 불러 보강함 (출석부 결✓)">보강 완료</span>' : o.status === 'info' ? '<span class="badge gray" title="진도·숙제 안내만 함">안내 완료</span>' : ''}<span class="soft small">${esc(o.c ? o.c.name : '(삭제된 반)')}</span>
@@ -3147,7 +3186,9 @@ const Makeups = {
           <input type="time" data-mf="time" step="300" value="${esc(mk.time || '')}">
           <select data-mf="status" title="안내 완료: 진도·숙제 안내만 함 / 보강 완료: 따로 불러 시간을 내서 보강함 (출석부에 결✓)">${Object.keys(MK_STATUS).map(k => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${MK_STATUS[k]}</option>`).join('')}</select>
           <input type="text" data-mf="memo" value="${esc(mk.memo || '')}" placeholder="보강 메모"></div></div>`;
-    });
+    };
+    if (this.tab === 'open') list.forEach(o => { h += card(o); });
+    else if (list.length) h += this.monthHtml(list, card, !!q);    // 완료·전체: 결석일의 달별 묶음 · 한 줄 목록 (누르면 그 자리에서 카드로 펼침)
     main.innerHTML = h;
     const byKey = {}; list.forEach(o => { byKey[this.id(o.l.id, o.s.id)] = o; });
     if (this.tab === 'pre') groups.forEach(g => g.items.forEach(o => { byKey[this.id(o.l.id, o.s.id)] = o; }));   // 결석 예정의 보강 입력줄
@@ -3164,6 +3205,10 @@ const Makeups = {
     };
     main.onclick = async (e) => {
       const tb = e.target.closest('[data-tab]'); if (tb) { this.tab = tb.dataset.tab; App.render(); return; }
+      const mh = e.target.closest('[data-mkmon]');          // 달 접기·펼치기
+      if (mh) { const m = mh.closest('.co-m'); this.mTog[this.tab + '|' + mh.dataset.mkmon] = !(m && m.classList.contains('on')); App.render(); return; }
+      const rw = e.target.closest('[data-mkrow]');          // 한 줄 ↔ 카드
+      if (rw) { const k = rw.dataset.mkrow; if (this.ex.has(k)) this.ex.delete(k); else this.ex.add(k); App.render(); return; }
       if (e.target.closest('[data-absadd]')) { this.absDlg(); return; }
       const ae = e.target.closest('[data-absedit]'); if (ae) { this.absDlg(ae.dataset.absedit); return; }
       const ac = e.target.closest('[data-abscancel]'); if (ac) { const g = gByKey[ac.dataset.abscancel]; if (g) this.cancelPre(g); return; }
