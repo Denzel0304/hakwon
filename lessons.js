@@ -3121,16 +3121,16 @@ const Makeups = {
     });
     const thisYm = todayStr().slice(0, 7);
     const ST = { done: ['green', '보강 완료'], info: ['gray', '안내 완료'], plan: ['orange', '예정'], none: ['red', '미지정'] };
-    // 열 이름 (한 줄 목록과 같은 칸 나눔)
+    // 열 이름 (한 줄 목록과 같은 칸 나눔) — 펼친 달마다 달 제목 바로 아래, 첫 줄 위에
     const head = '<div class="mk-row mk-head"><span>결석일</span><span>이름</span><span>반</span><span>상태</span><span>보강일</span><span>보강 메모</span><span></span></div>';
-    return '<div class="panel co-wrap mk-months">' + head + groups.map((g, i) => {
+    return '<div class="panel co-wrap mk-months">' + groups.map((g, i) => {
       const tk = this.tab + '|' + g.ym;
       const on = tk in this.mTog ? this.mTog[tk] : (all || i === 0 || g.ym === thisYm);
       const lab = g.ym ? `${+g.ym.slice(0, 4)}년 ${+g.ym.slice(5, 7)}월` : '날짜 없음';
       const n = {}; g.items.forEach(o => { n[o.status] = (n[o.status] || 0) + 1; });
       const sum = ['done', 'info', 'plan', 'none'].filter(k => n[k]).map(k => `${ST[k][1]} ${n[k]}`).join(' · ');
       return `<div class="co-m${on ? ' on' : ''}"><button type="button" class="co-mh" data-mkmon="${esc(g.ym)}"><span class="co-ar">${on ? '▼' : '▶'}</span><b>${lab}</b><span class="small soft">${g.items.length}건${sum ? ' · ' + sum : ''}</span></button>
-        ${on ? `<div class="mk-rows">${g.items.map(o => {
+        ${on ? `<div class="mk-rows">${head}${g.items.map(o => {
           const mk = o.mk || {}, key = this.id(o.l.id, o.s.id), open = this.ex.has(key);
           const st = ST[o.status] || ST.none, left = this.mine(o).left;
           return `<div class="mk-row${open ? ' open' : ''}${mkDone(o.status) ? ' done' : ''}" data-mkrow="${key}" title="${open ? '눌러서 접기' : '눌러서 자세히 보기'}">
