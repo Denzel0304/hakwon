@@ -760,8 +760,9 @@ const Banks = {
     }
     return `<div class="bk-opts">${o.map((x, i) => `<div><span class="bk-ol">${this.LAB[i]}</span>${esc(x)}</div>`).join('')}</div>`;
   },
-  qHtml(x, no, showStem) {
-    const head = `<div class="in-qh"><span class="in-no">${no}.</span><span class="in-src">${esc(this.srcLabel(x))}</span></div>`;
+  // pt = 배점 (모의 시험만 넘김 · 없으면 표시 안 함)
+  qHtml(x, no, showStem, pt) {
+    const head = `<div class="in-qh"><span class="in-no">${no}.</span><span class="in-src">${esc(this.srcLabel(x))}</span>${pt != null ? `<span class="bk-pt">[${(+pt).toFixed(1)}점]</span>` : ''}</div>`;
     const stem = showStem ? `<div class="bk-stem">${esc(this.stemOf(x))}</div>` : '';
     if (x.kind === 'ins') return `<div class="in-q">${head}${stem}<div class="in-given">${esc(x.q.given)}</div>${Inserts.bodyHtml(x.q)}</div>`;
     if (x.kind === 'ord') return `<div class="in-q">${head}${stem}<div class="od-given">${esc(x.q.intro)}</div>
@@ -773,10 +774,10 @@ const Banks = {
     return `<div class="in-q">${head}${stem}${body}${sum}${this.optsHtml(it)}</div>`;
   },
   // 해설지 한 칸
-  akHtml(x, no) {
+  akHtml(x, no, pt) {
     const ans = this.LAB[this.answerOf(x) - 1] || '?';
     const ex = x.kind === 'bank' ? (x.it.explain || []) : [];
-    return `<div class="bk-ak"><div class="bk-akh"><b>${no}.</b><span class="bk-aka">${ans}</span><span class="bk-aks">${esc(this.srcLabel(x))} · ${esc(this.tName(x.type))}</span></div>
+    return `<div class="bk-ak"><div class="bk-akh"><b>${no}.</b><span class="bk-aka">${ans}</span><span class="bk-aks">${esc(this.srcLabel(x))} · ${esc(this.tName(x.type))}${pt != null ? ` · ${(+pt).toFixed(1)}점` : ''}</span></div>
       ${ex.map(l => `<p class="bk-akx">${esc(l)}</p>`).join('')}</div>`;
   },
   // 2단 흘려 넣기: blocks 를 차례대로 칸에 채움 → 쪽마다 본문 HTML
@@ -805,8 +806,10 @@ const Banks = {
   },
   // 쪽 나누기 (화면 밖에 실제 크기로 그려서 잰다) → { qs:[문제지 본문], ak:[해설지 본문], n }
   //   start = 첫 문항 번호 (유형별로 나눠 인쇄할 때 번호를 전체로 이어 가려고 씀 · 기본 1)
-  async paginate(items, title, start = 1) {
-    const key = items.map(x => x.key).join('|') + '#' + this.seed + '#' + (title || '') + '#' + start;
+  //   pts = 배점 { scores:[문항마다], total } (모의 시험만 넘김 · 없으면 배점 표시 안 함)
+  async paginate(items, title, start = 1, pts = null) {
+    const sc = pts && Array.isArray(pts.scores) && pts.scores.length === items.length ? pts.scores : null;
+    const key = items.map(x => x.key).join('|') + '#' + this.seed + '#' + (title || '') + '#' + start + (sc ? '#' + sc.join(',') : '');
     if (this._cache && this._cache.key === key) return this._cache;
     await Inserts.fontsReady();
     const host = document.createElement('div');
@@ -816,11 +819,12 @@ const Banks = {
       const ts = [...new Set(items.map(x => x.type))];
       const one = ts.length === 1 && !title;    // 한 유형뿐이면 발문은 첫 쪽에 한 번 (삽입·순서 탭과 같음), 여러 유형이면 문항마다
       const tag = title || (one ? this.tName(ts[0]) : '변형문제');
-      const dir = `<div class="in-dir"><span class="pn-tag">${esc(tag)} · ${items.length}문항</span>${one ? `<span>${esc(this.stemOf(items[0]))}</span>` : ''}</div>`;
-      const qs = this.flow(host, items.map((x, i) => this.qHtml(x, i + start, !one)), 'in-qs', dir);
+      const ptTxt = sc ? ` · 총점 ${+(+pts.total).toFixed(1)}점` : '';
+      const dir = `<div class="in-dir"><span class="pn-tag">${esc(tag)} · ${items.length}문항${ptTxt}</span>${one ? `<span>${esc(this.stemOf(items[0]))}</span>` : ''}</div>`;
+      const qs = this.flow(host, items.map((x, i) => this.qHtml(x, i + start, !one, sc ? sc[i] : null)), 'in-qs', dir);
       let ak;
       if (items.some(x => x.kind === 'bank')) {
-        ak = this.flow(host, items.map((x, i) => this.akHtml(x, i + start)), 'in-aks', `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답·해설 · ${items.length}문항</span></div>`);
+        ak = this.flow(host, items.map((x, i) => this.akHtml(x, i + start, sc ? sc[i] : null)), 'in-aks', `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답·해설 · ${items.length}문항${ptTxt}</span></div>`);
       } else {
         // 삽입·순서만: 정답만 4줄 칸 (삽입·순서 탭 정답지와 같은 모양)
         ak = [];
@@ -957,6 +961,7 @@ const Banks = {
 .pn-sheet .bk-akh{display:flex;align-items:baseline;gap:1.6mm;font-size:9pt;margin-bottom:0.6mm}
 .pn-sheet .bk-aka{font-weight:700;font-size:11pt}
 .pn-sheet .bk-aks{font-size:7pt;color:var(--pn-ink-soft)}
+.pn-sheet .bk-pt{margin-left:auto;font-family:"Noto Serif KR",serif;font-size:8.6pt;font-weight:700;color:#1f272d;white-space:nowrap}
 .pn-sheet .bk-akx{font-size:7.6pt;line-height:1.45;margin:0 0 0.4mm;padding-left:3mm;text-indent:-3mm;overflow-wrap:anywhere}
 `,
   ensureCss() {
