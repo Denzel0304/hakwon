@@ -230,6 +230,7 @@ const YearPlan = {
     Modal.open({
       title: p0 ? '연간 플랜 수정' : '연간 플랜 추가', size: 'lg', body,
       onMount: (b) => {
+        enhanceTextarea($('[name=memo]', b), { autoGrow: true });   // 할일 메모와 같은 기능: 자동 번호(1. ) · 글머리(* ) · 링크 표시 (util.js)
         draw(b);
         b.addEventListener('input', (e) => {
           if (e.target.matches('[name=memo]')) det.memo = e.target.value;   // 메모 = 할일 상세의 메모 (같은 값)
@@ -241,7 +242,7 @@ const YearPlan = {
         });
         $('[data-ypdet]', b).addEventListener('click', async () => {
           const r = read(b), d = Object.assign({ text: r.text, date: this.dateOf(r, cy) }, det);
-          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); $('[name=memo]', b).value = det.memo || ''; draw(b); }
+          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); const ta = $('[name=memo]', b); ta.value = det.memo || ''; ta.dispatchEvent(new Event('input', { bubbles: true })); }
         });
         if (!p0) setTimeout(() => $('[name=text]', b).focus(), 30);
       },
