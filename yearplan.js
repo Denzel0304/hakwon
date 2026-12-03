@@ -177,22 +177,30 @@ const YearPlan = {
     const cats = this.catList();
     if (v.cat && !cats.includes(v.cat)) cats.push(v.cat);
     const sel = (a, b) => (String(a) === String(b) ? 'selected' : '');
-    const body = `<div class="form ev-form yp-form">
-      <label class="req">내용</label><input type="text" name="text" value="${esc(v.text)}" maxlength="60" placeholder="예: 겨울방학 특강 준비">
-      <label>분류</label><div class="row"><select name="cat"><option value="">(없음)</option><option value="__new">(직접 입력)</option>${cats.map(c => `<option value="${esc(c)}" ${sel(c, v.cat)}>${esc(c)}</option>`).join('')}</select>
-        <input type="text" name="catNew" maxlength="12" placeholder="새 분류 이름" hidden style="width:140px"></div>
-      <label class="req">시기</label><div class="row">
-        <select name="month">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${sel(i + 1, v.month)}>${i + 1}월</option>`).join('')}</select>
-        <select name="mode"><option value="week" ${sel('week', v.mode)}>N째 주</option><option value="part" ${sel('part', v.mode)}>상·중·하순</option><option value="day" ${sel('day', v.mode)}>날짜</option></select>
-        <span data-m="week"><select name="week">${this.WEEKS.map((w, i) => `<option value="${i + 1}" ${sel(i + 1, v.week)}>${w} 주</option>`).join('')}</select> 월요일</span>
-        <span data-m="part"><select name="part">${Object.keys(this.PARTS).map(k => `<option value="${k}" ${sel(k, v.part)}>${this.PARTS[k][0]} (${this.PARTS[k][1]}일)</option>`).join('')}</select></span>
-        <span data-m="day"><input type="number" name="day" min="1" max="31" value="${+v.day || 1}" style="width:64px"> 일</span></div>
-      <label>기간</label><div class="row"><input type="number" name="days" min="1" max="92" value="${this.span(v) > 1 ? this.span(v) : ''}" placeholder="1" style="width:64px"> 일 동안 <span class="hint">비우면 하루</span></div>
-      <label>할일 상세</label><div class="row"><button type="button" class="btn sm" data-ypdet>설정</button><span class="small soft" data-ypdets></span></div>
-      <label class="top">날짜</label><div class="small" data-yppv></div>
-      <label class="top">설정</label><div class="yp-chks"><label class="chk"><input type="checkbox" name="skip" ${(v.skip || []).includes(cy) ? 'checked' : ''}>${cy}년만 건너뛰기</label>
-        <label class="chk"><input type="checkbox" name="off" ${v.off ? 'checked' : ''}>사용 안 함 (할일을 만들지 않음)</label></div>
-      <div></div><div class="hint">해마다 이 날짜 ${this.AHEAD}일 전에 할일로 자동 추가됩니다. 만들어진 할일은 보통 할일처럼 고치거나 옮길 수 있습니다.</div>
+    // 창 배치: 왼쪽 = 입력(내용 · 분류/기간 · 시기 · 메모) / 오른쪽 = 확인·설정(날짜 · 할일 상세 · 건너뛰기/사용 안 함)
+    const body = `<div class="yp-ed">
+      <div class="yp-ed-main">
+        <div class="yp-f"><label class="req">내용</label><input type="text" name="text" value="${esc(v.text)}" maxlength="60" placeholder="예: 겨울방학 특강 준비"></div>
+        <div class="yp-f2">
+          <div class="yp-f"><label>분류</label><div class="row"><select name="cat"><option value="">(없음)</option><option value="__new">(직접 입력)</option>${cats.map(c => `<option value="${esc(c)}" ${sel(c, v.cat)}>${esc(c)}</option>`).join('')}</select>
+            <input type="text" name="catNew" maxlength="12" placeholder="새 분류 이름" hidden style="width:120px"></div></div>
+          <div class="yp-f"><label>기간</label><div class="row"><input type="number" name="days" min="1" max="92" value="${this.span(v) > 1 ? this.span(v) : ''}" placeholder="1" style="width:64px"> 일 동안 <span class="hint">비우면 하루</span></div></div>
+        </div>
+        <div class="yp-f"><label class="req">시기</label><div class="row">
+          <select name="month">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${sel(i + 1, v.month)}>${i + 1}월</option>`).join('')}</select>
+          <select name="mode"><option value="week" ${sel('week', v.mode)}>N째 주</option><option value="part" ${sel('part', v.mode)}>상·중·하순</option><option value="day" ${sel('day', v.mode)}>날짜</option></select>
+          <span data-m="week"><select name="week">${this.WEEKS.map((w, i) => `<option value="${i + 1}" ${sel(i + 1, v.week)}>${w} 주</option>`).join('')}</select> 월요일</span>
+          <span data-m="part"><select name="part">${Object.keys(this.PARTS).map(k => `<option value="${k}" ${sel(k, v.part)}>${this.PARTS[k][0]} (${this.PARTS[k][1]}일)</option>`).join('')}</select></span>
+          <span data-m="day"><input type="number" name="day" min="1" max="31" value="${+v.day || 1}" style="width:64px"> 일</span></div></div>
+        <div class="yp-f"><label>메모</label><textarea name="memo" rows="5" placeholder="준비할 것, 참고 사항 (만들어지는 할일의 메모로도 들어갑니다)">${esc(det.memo || '')}</textarea></div>
+      </div>
+      <div class="yp-ed-side">
+        <div class="yp-sec"><div class="yp-st">날짜</div><div class="yp-pv" data-yppv></div></div>
+        <div class="yp-sec"><div class="yp-st">할일 상세</div><div class="row"><button type="button" class="btn sm" data-ypdet>설정</button><span class="small soft" data-ypdets></span></div></div>
+        <div class="yp-sec"><div class="yp-st">설정</div><div class="yp-chks"><label class="chk"><input type="checkbox" name="skip" ${(v.skip || []).includes(cy) ? 'checked' : ''}>${cy}년만 건너뛰기</label>
+          <label class="chk"><input type="checkbox" name="off" ${v.off ? 'checked' : ''}>사용 안 함 (할일을 만들지 않음)</label></div></div>
+        <p class="hint" style="margin:auto 0 0">해마다 이 날짜 ${this.AHEAD}일 전에 할일로 자동 추가됩니다. 만들어진 할일은 보통 할일처럼 고치거나 옮길 수 있습니다.</p>
+      </div>
     </div>`;
     // 입력 칸 → 플랜 값
     const read = (b) => {
@@ -220,17 +228,20 @@ const YearPlan = {
       $('[data-ypdets]', b).textContent = TodoX.detailSummary(det) || '없음';
     };
     Modal.open({
-      title: p0 ? '연간 플랜 수정' : '연간 플랜 추가', size: 'md', body,
+      title: p0 ? '연간 플랜 수정' : '연간 플랜 추가', size: 'lg', body,
       onMount: (b) => {
         draw(b);
-        b.addEventListener('input', () => draw(b));
+        b.addEventListener('input', (e) => {
+          if (e.target.matches('[name=memo]')) det.memo = e.target.value;   // 메모 = 할일 상세의 메모 (같은 값)
+          draw(b);
+        });
         b.addEventListener('change', (e) => {
           draw(b);
           if (e.target.matches('[name=cat]') && e.target.value === '__new') setTimeout(() => $('[name=catNew]', b).focus(), 0);
         });
         $('[data-ypdet]', b).addEventListener('click', async () => {
           const r = read(b), d = Object.assign({ text: r.text, date: this.dateOf(r, cy) }, det);
-          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); draw(b); }
+          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); $('[name=memo]', b).value = det.memo || ''; draw(b); }
         });
         if (!p0) setTimeout(() => $('[name=text]', b).focus(), 30);
       },
@@ -251,6 +262,7 @@ const YearPlan = {
             if (!cat) { toast('새 분류 이름을 입력하세요'); return false; }
             this.addCat(cat);
           }
+          det = TodoX.detailVals(Object.assign({}, det, { memo: $('[name=memo]', b).value }));
           det.checklist = (det.checklist || []).map(x => ({ t: x.t, d: false }));
           const now = new Date().toISOString();
           const rec = Object.assign({}, p0 || { id: uid('YP'), kind: 'yplan', createdAt: now }, r, { cat }, det, { updatedAt: now });
@@ -407,8 +419,24 @@ const YearPlan = {
 .yp-chip.off { opacity: .45; border-left-style: dashed; }
 .bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); border-left: 3px dashed var(--c); border-radius: 4px; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
 .bc2 .bc2-items .bc-item.yp-cal:hover { background: color-mix(in srgb, var(--c) 14%, var(--surface)); opacity: 1; }
-.yp-chks { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.yp-form [hidden] { display: none !important; }
+.yp-chks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* 플랜 추가·수정 창: 왼쪽 입력 / 오른쪽 확인·설정 (좁은 화면은 한 줄로) */
+.yp-ed { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.yp-ed [hidden] { display: none !important; }
+.yp-ed-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.yp-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.yp-f > label, .yp-st { font-size: 13.5px; font-weight: 700; color: var(--ink-soft); }
+.yp-f > label.req::after { content: ' *'; color: var(--danger); }
+.yp-f input[type=text] { width: 100%; }
+.yp-f2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; }
+.yp-ed .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.yp-ed .hint { font-size: 12px; color: var(--ink-mute); white-space: nowrap; }
+.yp-ed-side .hint { white-space: normal; }
+.yp-ed textarea { min-height: 112px; }
+.yp-ed-side { display: flex; flex-direction: column; gap: 14px; padding: 14px; background: var(--tint); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.yp-sec { display: flex; flex-direction: column; gap: 6px; }
+.yp-pv { font-size: 14px; line-height: 1.7; }
+@media (max-width: 720px) { .yp-ed, .yp-f2 { grid-template-columns: 1fr; } }
 .m-sec-t.yp-mcur { color: var(--accent-ink); }
 `;
   document.head.appendChild(st);
