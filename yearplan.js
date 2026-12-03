@@ -98,7 +98,7 @@ const YearPlan = {
   },
   rangeLabel(o) { return o.end > o.date ? fmtMD(o.date) + ' ~ ' + fmtMD(o.end) : fmtMD(o.date); },
   // 연간 표의 주 칸 (1~4주 + 마지막 주): N째 주 = N (마지막 = 5) / 날짜 = 1~7일 1주, 8~14일 2주, 15~21일 3주, 22~28일 4주, 29일~ 마지막 주
-  COLS: [['1주', '1~7일'], ['2주', '8~14일'], ['3주', '15~21일'], ['4주', '22~28일'], ['마지막 주', '말일 쪽']],
+  COLS: ['1주', '2주', '3주', '4주', '마지막 주'],
   col(p, y) {
     if (p.mode === 'week') return Math.min(5, Math.max(1, +p.week || 1));
     const d = +this.dateOf(p, y).slice(8);
@@ -179,7 +179,7 @@ const YearPlan = {
     const sel = (a, b) => (String(a) === String(b) ? 'selected' : '');
     const body = `<div class="form ev-form yp-form">
       <label class="req">내용</label><input type="text" name="text" value="${esc(v.text)}" maxlength="60" placeholder="예: 겨울방학 특강 준비">
-      <label>분류</label><div class="row"><select name="cat"><option value="">없음</option>${cats.map(c => `<option value="${esc(c)}" ${sel(c, v.cat)}>${esc(c)}</option>`).join('')}<option value="__new">직접 입력…</option></select>
+      <label>분류</label><div class="row"><select name="cat"><option value="">(없음)</option><option value="__new">(직접 입력)</option>${cats.map(c => `<option value="${esc(c)}" ${sel(c, v.cat)}>${esc(c)}</option>`).join('')}</select>
         <input type="text" name="catNew" maxlength="12" placeholder="새 분류 이름" hidden style="width:140px"></div>
       <label class="req">시기</label><div class="row">
         <select name="month">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${sel(i + 1, v.month)}>${i + 1}월</option>`).join('')}</select>
@@ -187,7 +187,7 @@ const YearPlan = {
         <span data-m="week"><select name="week">${this.WEEKS.map((w, i) => `<option value="${i + 1}" ${sel(i + 1, v.week)}>${w} 주</option>`).join('')}</select> 월요일</span>
         <span data-m="part"><select name="part">${Object.keys(this.PARTS).map(k => `<option value="${k}" ${sel(k, v.part)}>${this.PARTS[k][0]} (${this.PARTS[k][1]}일)</option>`).join('')}</select></span>
         <span data-m="day"><input type="number" name="day" min="1" max="31" value="${+v.day || 1}" style="width:64px"> 일</span></div>
-      <label>기간</label><div class="row"><input type="number" name="days" min="1" max="92" value="${this.span(v)}" style="width:64px"> 일 동안 <span class="hint">1 = 하루</span></div>
+      <label>기간</label><div class="row"><input type="number" name="days" min="1" max="92" value="${this.span(v) > 1 ? this.span(v) : ''}" placeholder="1" style="width:64px"> 일 동안 <span class="hint">비우면 하루</span></div>
       <label>할일 상세</label><div class="row"><button type="button" class="btn sm" data-ypdet>설정</button><span class="small soft" data-ypdets></span></div>
       <label class="top">날짜</label><div class="small" data-yppv></div>
       <label class="top">설정</label><div class="yp-chks"><label class="chk"><input type="checkbox" name="skip" ${(v.skip || []).includes(cy) ? 'checked' : ''}>${cy}년만 건너뛰기</label>
@@ -291,7 +291,7 @@ const YearPlan = {
       ? `빈 칸을 누르면 그 달·주에 플랜 추가 · 칩을 누르면 수정 · 날짜 ${this.AHEAD}일 전에 할일로 자동 추가 &nbsp;<i class="yp-dot"></i>할일에 들어감 · ✓ 완료 · 흐린 칩 = 건너뜀/사용 안 함`
       : '등록된 연간 플랜이 없습니다. “+ 플랜 추가”나 빈 칸을 눌러 해마다 반복되는 계획을 넣어 보세요.';
     let h = `${BigCal.head(today.slice(0, 7))}<p class="yp-hint">${hint}</p>
-      <div class="yp-wrap"><div class="yp-hrow"><span></span>${this.COLS.map(([a, b]) => `<span><b>${a}</b><small>${b}</small></span>`).join('')}</div>`;
+      <div class="yp-wrap"><div class="yp-hrow"><span></span>${this.COLS.map(a => `<span><b>${a}</b></span>`).join('')}</div>`;
     for (let m = 1; m <= 12; m++) {
       // 이 달의 플랜 → 칸(주) 범위 · 줄(lane) 배정 (기간이 다음 달로 넘어가면 이 달 끝까지만 + →)
       const items = plans.filter(p => (+p.month || 1) === m).map(p => {
@@ -310,7 +310,7 @@ const YearPlan = {
       h += `<div class="yp-row${m === nowM ? ' cur' : ''}" style="--ln:${L}"><span class="yp-m" style="grid-row:1 / span ${L}"><b>${m}</b>월</span>`;
       for (let w = 1; w <= 5; w++) {
         const now = m === nowM && w === nowW;
-        h += `<span class="yp-cell${now ? ' now' : ''}" data-ypcell="${m}|${w}" style="grid-column:${w + 1};grid-row:1 / span ${L}" title="${m}월 ${this.COLS[w - 1][0]}에 플랜 추가">${now ? '<em>이번 주</em>' : ''}</span>`;
+        h += `<span class="yp-cell${now ? ' now' : ''}" data-ypcell="${m}|${w}" style="grid-column:${w + 1};grid-row:1 / span ${L}" title="${m}월 ${this.COLS[w - 1]}에 플랜 추가">${now ? '<em>이번 주</em>' : ''}</span>`;
       }
       items.forEach(it => { h += `<span class="yp-slot" style="grid-column:${it.c0 + 1} / ${it.c1 + 2};grid-row:${it.ln + 1}">${this.chipHtml(it.p, y, it.cut)}</span>`; });
       h += '</div>';
@@ -384,7 +384,6 @@ const YearPlan = {
 .yp-hrow span { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 9px 4px 8px; white-space: nowrap; }
 .yp-hrow span + span { border-left: 1px solid var(--line); }
 .yp-hrow b { font-size: 17px; font-weight: 800; color: var(--ink); }
-.yp-hrow small { font-size: 12px; font-weight: 600; color: var(--ink-mute); }
 .yp-row { min-height: var(--rowh, 64px); grid-template-rows: repeat(var(--ln), minmax(34px, auto)); border-bottom: 1px solid var(--line); }
 .yp-row:last-child { border-bottom: 0; }
 .yp-m { grid-column: 1; display: flex; align-items: center; justify-content: center; gap: 1px; color: var(--ink-soft); font-size: 14px; font-weight: 700; }
