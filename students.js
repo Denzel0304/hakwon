@@ -369,7 +369,7 @@ const Students = {
       <label class="req">이름</label><input type="text" name="name" value="${esc(s.name)}" maxlength="30" style="width:160px">
       <label class="req">등록일</label><div class="row"><input type="date" name="joinDate" value="${esc(s.id ? this.joinDateOf(s) : (s.joinDate || todayStr()))}"></div>
       <label>학교·학년</label><div class="row"><input type="text" name="school" class="combo-input" value="${esc(s.school)}" placeholder="비워 두면 학년만 표시" autocomplete="off" style="width:200px"><select name="grade">${gradeOptions(s.grade, '학년 선택')}</select></div>
-      <label>학생 연락처</label><input type="tel" name="phone" value="${esc(s.phone)}" placeholder="010-0000-0000" style="width:180px">
+      <label>학생 연락처</label><div class="row"><input type="tel" name="phone" value="${esc(s.phone)}" placeholder="010-0000-0000" style="width:180px">${this.bdayHtml(s.birthday)}</div>
       <label>부모님 연락처</label><input type="tel" name="parentPhone" value="${esc(s.parentPhone)}" placeholder="010-0000-0000" style="width:180px">
       <label class="top">메모</label><textarea name="memo" rows="4">${esc(s.memo)}</textarea>
     </div>`;
@@ -382,7 +382,32 @@ const Students = {
       phone: this.fmtPhone010($('[name=phone]', b).value),
       parentPhone: this.fmtPhone010($('[name=parentPhone]', b).value),
       memo: stripZws($('[name=memo]', b).value),
+      birthday: this.readBday(b),
     };
+  },
+  // 생일 (선택 입력, 월·일만): 'MM-DD' · 비우면 '' · 월이나 일 하나만 고르면 null (저장 때 알림)
+  bdayHtml(v) {
+    const [bm, bd] = /^\d{2}-\d{2}$/.test(v || '') ? v.split('-').map(Number) : [0, 0];
+    const opt = (n, sel, unit) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n}${unit}</option>`;
+    return `<span style="margin-left:14px;font-size:14px;font-weight:600;color:var(--ink-soft)">생일</span>
+      <select name="bmon" title="생일 (선택)"><option value="">월</option>${Array.from({ length: 12 }, (_, i) => opt(i + 1, bm, '월')).join('')}</select>
+      <select name="bday" title="생일 (선택)"><option value="">일</option>${Array.from({ length: 31 }, (_, i) => opt(i + 1, bd, '일')).join('')}</select>`;
+  },
+  readBday(b) {
+    const m = $('[name=bmon]', b), d = $('[name=bday]', b);
+    if (!m || !d) return '';
+    if (!m.value && !d.value) return '';
+    if (!m.value || !d.value) return null;
+    return String(m.value).padStart(2, '0') + '-' + String(d.value).padStart(2, '0');
+  },
+  // 생일 확인: 잘못이면 알림 띄우고 true
+  bdayBad(info) {
+    if (info.birthday === null) { toast('생일은 월과 일을 모두 고르세요 (비워 두려면 둘 다 비우세요)'); return true; }
+    if (info.birthday) {
+      const [m, d] = info.birthday.split('-').map(Number);
+      if (d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) { toast(`${m}월에는 ${d}일이 없습니다`); return true; }
+    }
+    return false;
   },
   // 학생 정보 창 연락처: 뒷 8자리만 입력하면 앞에 010을 붙임 (1234-5678 → 010-1234-5678)
   fmtPhone010(v) {
@@ -448,6 +473,7 @@ const Students = {
           const joinDate = $('[name=joinDate]', b).value;
           if (!info.name) { toast('이름을 입력하세요'); return false; }
           if (!isYmd(joinDate)) { toast('등록일을 선택하세요'); return false; }
+          if (this.bdayBad(info)) return false;
           const s = Object.assign({ id: uid('ST'), status: 'active', joinDate, statusDate: joinDate, statusReason: '', schoolPending: false, createdAt: new Date().toISOString() }, info);
           Store.put('students', s);
           this.addLog(s.id, 'join', joinDate, '');
@@ -537,6 +563,7 @@ const Students = {
       const joinDate = $('[name=joinDate]', pane).value;
       if (!info.name) { toast('이름을 입력하세요'); return false; }
       if (!isYmd(joinDate)) { toast('등록일을 선택하세요'); return false; }
+      if (this.bdayBad(info)) return false;
       const cur = Store.get('students', s.id);
       const rec = Object.assign({}, cur, info, { joinDate });
       // 등록일이 바뀌면 옛 등록일에 시작한 수강 기록의 시작일도 함께 옮긴다
