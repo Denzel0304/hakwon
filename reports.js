@@ -1,23 +1,33 @@
 /* =========================================================
-   reports.js — 월간 리포트 · 주간 테스트 (학생 › Report)
-   탭 두 개: 월간 리포트(학생마다 한 달에 하나) / 주간 테스트(학생마다 그 달의 1~5주차에 하나씩)
+   reports.js — Report · 주간 테스트 (학생 › Report)
+   탭 두 개: Report(기간마다 하나) / 주간 테스트(학생마다 그 달의 1~5주차에 하나씩)
+   Report 기간: 1달(월간 리포트 · 처음 값 = 지난달) / 3달(분기별 리포트 · 12~2월 · 3~5월 · 6~8월 · 9~11월,
+                다음 달(3·6·9·12월)에 보냄 · 처음 값 = 끝난 지난 분기) / 직접 지정(리포트)
    두 탭 모두 단어·문법·독해·듣기·일반 5개 영역 중 입력한 영역만 A4 비율 이미지(JPG 저장 / PNG 복사)로 만든다.
-   디자인은 탭마다 다르다 (월간: 네이비·골드 / 주간: 딥 틸 머리띠). 내용이 길면 여러 장으로 나눈다.
+   Report의 단어·문법·독해는 '그래프'를 체크하면 그 영역에 교재 진척 그래프가 함께 실린다 (메모는 그 아래에 그대로)
+     단어: 단어기록(wtest)의 합격한 시험 중 가장 큰 Day / 단어장 Day 수 (지난 기간까지 → 이번 기간 → 남은 Day)
+     독해·문법: 학생이 다니는 반의 수업일지 비내신 진도(gp) 완결 날짜 / 일반 교재 단위 수 (진도 요약의 직접 완료는 '이전'으로 봄)
+   디자인은 탭마다 다르다 (Report: 네이비·골드 / 주간: 딥 틸 머리띠). 내용이 길면 여러 장으로 나눈다.
    주차: 월요일 시작, 그 주의 목요일이 이 달에 있으면 이 달의 주 (예: 2026년 11월 3주차 = 11/16~11/22)
    기록은 meta 테이블에 저장 (서버 SQL 변경 없음):
-   월간:   { id 'RP_학생ID_YYYY-MM', kind:'report', studentId, month:'YYYY-MM',
-             word, gram, read, listen, general(영역별 자유 서술), createdAt, updatedAt }
+   1달:    { id 'RP_학생ID_YYYY-MM', kind:'report', studentId, month:'YYYY-MM',
+             word, gram, read, listen, general(영역별 자유 서술), graph:{ word, gram, read }(그래프 체크), createdAt, updatedAt }
+   3달:    { id 'RP_학생ID_QYYYY-MM'(분기 마지막 달), kind:'report', studentId, pmode:'q', month(분기 마지막 달), from, to, … }
+   직접:   { id 'RP_학생ID_CYYYY-MM-DD_YYYY-MM-DD', kind:'report', studentId, pmode:'c', from, to, … }
    주간:   { id 'RP_학생ID_YYYY-MM_W3', kind:'report', studentId, month, week:3, word … general, createdAt, updatedAt }
-           (kind가 같아서 학생을 지우면 주간 기록도 함께 지워진다)
+           (kind가 같아서 학생을 지우면 주간·분기·직접 기록도 함께 지워진다)
    설정:   { id 'RP_CFG', kind:'rpcfg', academy(학원 이름), logo(이미지 dataURL), sub(학생 표시 문구),
-             title·file·labels(월간), wtitle·wfile·wlabels(주간), updatedAt }
-   문구 안의 {년} {월} {주} {이름} {학교} 는 자동으로 바뀐다 ({학교} = 금천고1 처럼 학교·학년, {주} = 주차 숫자)
+             title·file(1달), qtitle·qfile(3달), ctitle·cfile(직접 지정), labels(Report 영역 제목), wtitle·wfile·wlabels(주간), updatedAt }
+   문구 안의 {년} {월} {주} {기간} {이름} {학교} 는 자동으로 바뀐다
+     ({학교} = 금천고1 처럼 학교·학년, {주} = 주차 숫자, {년} {월} = 기간이 시작하는 달, {기간} = 2026년 9~11월 처럼 기간)
+   월별 요약: 그 달의 1달 Report · (2·5·8·11월이면) 그 달에 끝나는 분기 Report · 1~5주차 (직접 지정 Report는 세지 않음)
    저장된 리포트 = 보낸 리포트로 본다 (월별 요약에서 반별로 확인 · PDF 저장)
    리포트 제외 반: 설정의 excl:[반ID…] ('_none' = 반 없음). 월간·주간 공통. 학생은 앞 순서의 반 하나에만 묶이므로
    그 반이 제외면 학생도 목록·요약·통계·PDF에서 빠진다 (⚙ 설정 › 리포트 대상 반에서 고름)
    ========================================================= */
 const RP_AREAS = [['word', '단어'], ['gram', '문법'], ['read', '독해'], ['listen', '듣기'], ['general', '일반']];
 const RP_KEYS = RP_AREAS.map(a => a[0]);
+const RP_GKEYS = ['word', 'gram', 'read'];          // 그래프를 넣을 수 있는 영역 (듣기·일반은 없음)
 const RP_CFG_ID = 'RP_CFG';
 const RP_DEF = {
   academy: '',
@@ -25,15 +35,27 @@ const RP_DEF = {
   title: '{년}년 {월}월 월간 리포트',
   sub: '{이름} · {학교}',
   file: '리포트_{년}년{월}월_{이름}',
+  qtitle: '{기간} 분기별 리포트',
+  qfile: '분기리포트_{기간}_{이름}',
+  ctitle: '{기간} 리포트',
+  cfile: '리포트_{기간}_{이름}',
   wtitle: '{월}월 {주}주차 주간 테스트',
   wfile: '주간테스트_{년}년{월}월{주}주차_{이름}',
 };
+// 기간 종류: 이미지 제목 · 영문 표시
+const RP_KIND = { w: '주간 테스트', m: '월간 리포트', q: '분기별 리포트', c: '리포트' };
+const RP_EN = { m: 'MONTHLY REPORT', q: 'QUARTERLY REPORT', c: 'REPORT' };
+const RP_MODES = [['m', '1달'], ['q', '3달'], ['c', '직접 지정']];
 
 const Reports = {
-  month: '',
+  month: '',           // 주간 테스트 · 월별 요약의 달
   sid: '',
-  tab: 'week',         // week(주간 테스트, 처음 보이는 탭) | month(월간 리포트)
+  tab: 'week',         // week(주간 테스트, 처음 보이는 탭) | month(Report)
   week: 0,             // 주간 탭에서 고른 주차 (0 = 아직 안 고름 → 오늘이 든 주 / 1주)
+  rmode: 'm',          // Report 기간: m(1달) | q(3달) | c(직접 지정)
+  rmonth: '',          // 1달: 고른 달 (처음 = 지난달)
+  rq: '',              // 3달: 고른 분기의 마지막 달 'YYYY-MM' (2·5·8·11월, 처음 = 끝난 지난 분기)
+  cfrom: '', cto: '',  // 직접 지정 기간 (처음 = 지난달 1일~말일)
   view: 'edit',        // edit(입력) | sum(월별 요약)
   _t: null,            // 자동 저장 타이머
   _cp: null,           // 2장 이상 이미지 복사 진행 { key(학생·달·주·내용), done(복사한 장 번호 Set), full(다 채운 모습 보이는 중) }
@@ -71,12 +93,57 @@ const Reports = {
     return `${a.getMonth() + 1}/${a.getDate()}~${a.getMonth() === b.getMonth() ? '' : (b.getMonth() + 1) + '/'}${b.getDate()}`;
   },
 
+  /* ---------- 기간 (P) ----------
+     P = { mode:'w'|'m'|'q'|'c', month, week, from, to }
+       w 주간: month + week / m 1달: month / q 3달: month = 분기 마지막 달 / c 직접: from ~ to */
+  ymAdd(ym, n) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); },
+  lastDay(ym) { const [y, m] = ym.split('-').map(Number); return ym + '-' + pad(new Date(y, m, 0).getDate()); },
+  isQEnd(ym) { return +ym.slice(5, 7) % 3 === 2; },                  // 2·5·8·11월 = 분기 마지막 달
+  defMonth() { return this.ymAdd(todayStr().slice(0, 7), -1); },      // 지난달
+  defQ() { let ym = this.ymAdd(todayStr().slice(0, 7), -1); while (!this.isQEnd(ym)) ym = this.ymAdd(ym, -1); return ym; },   // 끝난 지난 분기
+  mkP(mode, a, b) {
+    if (mode === 'w') { const w = this.wkOf(a, b); return { mode, month: a, week: +b, from: w ? w.from : '', to: w ? w.to : '' }; }
+    if (mode === 'm') return { mode, month: a, week: 0, from: a + '-01', to: this.lastDay(a) };
+    if (mode === 'q') return { mode, month: a, week: 0, from: this.ymAdd(a, -2) + '-01', to: this.lastDay(a) };
+    const f = a <= b ? a : b, t = a <= b ? b : a;
+    return { mode: 'c', month: '', week: 0, from: f, to: t };
+  },
+  // 지금 화면의 기간
+  curP() {
+    if (this.tab === 'week') return this.mkP('w', this.month, this.curWeek());
+    if (this.rmode === 'q') return this.mkP('q', this.rq || (this.rq = this.defQ()));
+    if (this.rmode === 'c') {
+      if (!isYmd(this.cfrom) || !isYmd(this.cto)) { const m = this.defMonth(); this.cfrom = m + '-01'; this.cto = this.lastDay(m); }
+      return this.mkP('c', this.cfrom, this.cto);
+    }
+    return this.mkP('m', this.rmonth || (this.rmonth = this.defMonth()));
+  },
+  // 입력 화면 data-pk ↔ P
+  pkStr(P) { return [P.mode, P.month, P.week || '', P.from, P.to].join('|'); },
+  pkParse(s) { const [mode, month, week, from, to] = String(s || '').split('|'); return mode === 'w' ? this.mkP('w', month, +week) : mode === 'c' ? this.mkP('c', from, to) : this.mkP(mode, month); },
+  // 기간 글: 2026년 11월 / 2026년 9~11월 / 2026년 12월~2027년 2월 / 2026년 10월 5일~11월 20일
+  pLabel(P) {
+    const a = parseYmd(P.from), b = parseYmd(P.to);
+    const Ya = a.getFullYear(), Yb = b.getFullYear(), Ma = a.getMonth() + 1, Mb = b.getMonth() + 1;
+    if (P.mode === 'm' || P.mode === 'w') return `${Ya}년 ${Ma}월`;
+    if (P.mode === 'q') return Ya === Yb ? `${Ya}년 ${Ma}~${Mb}월` : `${Ya}년 ${Ma}월~${Yb}년 ${Mb}월`;
+    return `${Ya}년 ${Ma}월 ${a.getDate()}일~` + (Ya === Yb ? '' : Yb + '년 ') + `${Mb}월 ${b.getDate()}일`;
+  },
+  // 분기 Report를 보내는 달 (분기 다음 달)
+  qSend(P) { return +this.ymAdd(P.month, 1).slice(5, 7) + '월 발송'; },
+
   /* ---------- 데이터 ---------- */
-  rid(sid, month, week) { return 'RP_' + sid + '_' + month + (week ? '_W' + week : ''); },
-  rec(sid, month, week) { return Store.get('meta', this.rid(sid, month, week)); },
+  rid(sid, P) {
+    if (P.mode === 'w') return 'RP_' + sid + '_' + P.month + '_W' + P.week;
+    if (P.mode === 'q') return 'RP_' + sid + '_Q' + P.month;
+    if (P.mode === 'c') return 'RP_' + sid + '_C' + P.from + '_' + P.to;
+    return 'RP_' + sid + '_' + P.month;
+  },
+  rec(sid, P) { return Store.get('meta', this.rid(sid, P)); },
   hasText(r) { return !!r && RP_KEYS.some(k => String(r[k] || '').trim()); },
-  // 지금 탭의 주차 (월간이면 0)
-  tabWeek() { return this.tab === 'week' ? this.curWeek() : 0; },
+  gOn(r, k) { return !!(r && r.graph && r.graph[k]); },
+  // 작성한 것 = 글이 있거나 그래프를 체크한 영역이 있음
+  hasCont(r) { return this.hasText(r) || RP_GKEYS.some(k => this.gOn(r, k)); },
   cfg() {
     const r = Store.get('meta', RP_CFG_ID) || {};
     const labels = {}, wlabels = {};
@@ -91,6 +158,10 @@ const Reports = {
       // 예전 기본 문구('{이름} 학생 · {학교}')로 저장돼 있으면 새 기본 문구로 ('학생' 글자 빼기)
       sub: r.sub != null && r.sub !== '{이름} 학생 · {학교}' ? r.sub : RP_DEF.sub,
       file: String(r.file || '').trim() || RP_DEF.file,
+      qtitle: String(r.qtitle || '').trim() || RP_DEF.qtitle,
+      qfile: String(r.qfile || '').trim() || RP_DEF.qfile,
+      ctitle: String(r.ctitle || '').trim() || RP_DEF.ctitle,
+      cfile: String(r.cfile || '').trim() || RP_DEF.cfile,
       labels,
       wtitle: String(r.wtitle || '').trim() || RP_DEF.wtitle,
       wfile: String(r.wfile || '').trim() || RP_DEF.wfile,
@@ -98,18 +169,132 @@ const Reports = {
       excl: Array.isArray(r.excl) ? r.excl : [],
     };
   },
-  // 문구의 {년} {월} {주} {이름} {학교} 채우기 (빈 값 때문에 앞뒤에 남는 · - | , 는 지움)
-  fill(tpl, s, month, week) {
-    const [Y, M] = month.split('-').map(Number);
+  // 문구의 {년} {월} {주} {기간} {이름} {학교} 채우기 (빈 값 때문에 앞뒤에 남는 · - | , 는 지움)
+  fill(tpl, s, P) {
+    const [Y, M] = (P.month || P.from.slice(0, 7)).split('-').map(Number);
+    const a = parseYmd(P.from);
+    const Y0 = P.mode === 'w' ? Y : a.getFullYear(), M0 = P.mode === 'w' ? M : a.getMonth() + 1;   // {년} {월} = 기간이 시작하는 달
     return String(tpl || '')
-      .replace(/\{년\}/g, Y).replace(/\{월\}/g, M).replace(/\{주\}/g, week || '')
+      .replace(/\{년\}/g, Y0).replace(/\{월\}/g, M0).replace(/\{주\}/g, P.week || '')
+      .replace(/\{기간\}/g, this.pLabel(P))
       .replace(/\{이름\}/g, s ? s.name : '').replace(/\{학교\}/g, stTag(s))
       .replace(/^[\s·|,\-]+|[\s·|,\-]+$/g, '').replace(/\s{2,}/g, ' ');
   },
-  fileBase(s, month, week) {
+  // 기간 종류별 제목·파일 문구
+  tplOf(P, c) {
+    return P.mode === 'w' ? { title: c.wtitle, file: c.wfile } : P.mode === 'q' ? { title: c.qtitle, file: c.qfile }
+      : P.mode === 'c' ? { title: c.ctitle, file: c.cfile } : { title: c.title, file: c.file };
+  },
+  fileBase(s, P) {
     const c = this.cfg();
-    return (this.fill(week ? c.wfile : c.file, s, month, week).replace(/[\\/:*?"<>|]/g, '_').trim())
-      || ((week ? '주간테스트_' : '리포트_') + month + (week ? '_' + week + '주' : '') + '_' + (s ? s.name : ''));
+    return (this.fill(this.tplOf(P, c).file, s, P).replace(/[\\/:*?"<>|]/g, '_').trim())
+      || ((P.mode === 'w' ? '주간테스트_' : '리포트_') + (P.month || P.from + '_' + P.to) + (P.week ? '_' + P.week + '주' : '') + '_' + (s ? s.name : ''));
+  },
+
+  /* ---------- 진척 그래프 데이터 ----------
+     prog(sid, P, 영역) → [{ name(교재), day(단어면 true), N(전체 Day·단위 수), st:[칸마다 'prev'|'now'|'part'|''],
+                            nowFrom, nowTo(이번 기간 처음·끝 글), cnt:{ prev, now, part, rest, done } }]  (그릴 교재가 없으면 [])
+     prev 지난 기간까지 / now 이번 기간 / part 진행 중(독해·문법) / '' 남음 — 기간 끝 날 이후 기록은 보지 않는다 */
+  prog(sid, P, cat) {
+    if (typeof NP === 'undefined') return [];
+    const out = cat === 'word' ? this.progWord(sid, P) : this.progUnit(sid, P, cat);
+    out.forEach(g => {
+      const c = { prev: 0, now: 0, part: 0, rest: 0 };
+      g.st.forEach(v => { if (v === 'prev') c.prev++; else if (v === 'now') c.now++; else if (v === 'part') c.part++; else c.rest++; });
+      c.done = c.prev + c.now;
+      g.cnt = c;
+    });
+    return out;
+  },
+  // 단어: 합격한 시험(새 시험·재시험 모두)의 끝 Day 중 가장 큰 것 = 거기까지 한 것
+  //   이번 기간 = 지난 기간까지의 최대 Day 다음 ~ 이번 기간 최대 Day (지난 기록이 없으면 이번 기간 첫 합격 시험의 시작 Day부터)
+  progWord(sid, P) {
+    if (typeof WordBook === 'undefined') return [];
+    const by = {};          // 단어장ID → { prev(기간 전 최대), max(기간 안 최대), min(기간 안 합격 시험의 가장 작은 시작) }
+    WordBook.recs().filter(r => r.studentId === sid && isYmd(r.date) && r.date <= P.to).forEach(r => {
+      let mid = r.matId;
+      if (!mid) { const bk = WordBook.bookOn(sid, r.date); mid = bk ? bk.matId : ''; }
+      if (!mid) return;
+      (r.tries || []).forEach(t => {
+        if (t.res !== 'pass') return;
+        const f = +t.from || 0, e = +t.to || f;
+        if (!(e > 0)) return;
+        const o = by[mid] || (by[mid] = { prev: 0, max: 0, min: 0 });
+        if (r.date < P.from) o.prev = Math.max(o.prev, e);
+        else { o.max = Math.max(o.max, e); if (f > 0) o.min = o.min ? Math.min(o.min, f) : f; }
+      });
+    });
+    // 이 기간에 합격 기록이 없어도 기간 끝 날에 쓰던 단어장은 보여 준다 (이번 기간 진척 0)
+    const bk = WordBook.bookOn(sid, P.to);
+    if (bk && bk.matId && !by[bk.matId]) by[bk.matId] = { prev: 0, max: 0, min: 0 };
+    const out = [];
+    Object.keys(by).forEach(mid => {
+      const N = WordBook.dayNOf(mid);
+      if (!N) return;
+      const o = by[mid];
+      const prev = Math.min(o.prev, N);
+      const end = Math.min(Math.max(o.max, prev), N);
+      if (!o.max && prev >= N) return;                   // 지난 기간에 이미 끝낸 단어장
+      let start = end > prev ? (prev ? prev + 1 : Math.max(1, o.min || 1)) : 0;
+      if (start > end) start = 0;
+      const st = [];
+      for (let d = 1; d <= N; d++) st.push(start && d >= start && d <= end ? 'now' : d <= (start ? start - 1 : prev) ? 'prev' : '');
+      const m = NP.mat(mid);
+      out.push({ name: m ? m.name : '(삭제된 단어장)', day: true, N, st, nowFrom: start ? 'Day ' + start : '', nowTo: start ? 'Day ' + end : '' });
+    });
+    return out.sort((a, b) => ko(a.name, b.name));
+  },
+  // 독해·문법: 학생이 이 기간에 다닌 반들의 수업일지 비내신 진도(gp) · 진도 요약에서 직접 표시한 것(gman)
+  progUnit(sid, P, cat) {
+    const cids = new Set(Store.where('enrollments', e => e.studentId === sid && e.from <= P.to && (!e.to || e.to > P.from)).map(e => e.classId));
+    const mids = new Set();
+    // 학생 › 교재에서 이 기간에 쓰던 교재
+    Books.recsOf(sid).filter(r => Books.catOf(r) === cat && r.matId && (!isYmd(r.start) || r.start <= P.to) && (r.status === 'ing' || !isYmd(r.end) || r.end >= P.from))
+      .forEach(r => mids.add(r.matId));
+    // 반 수업일지 (기간 끝 날까지)
+    const done = {}, any = {};       // 키(교재:단위) → 처음 완결한 날 / 기록이 있음
+    Store.where('lessons', l => cids.has(l.classId) && isYmd(l.date) && l.date <= P.to && l.gp && l.gp.length)
+      .sort((a, b) => ko(a.date, b.date)).forEach(l => l.gp.forEach(en => {
+        const m = NP.mat(en.matId);
+        if (!m || m.cat !== cat) return;
+        if (l.date >= P.from) mids.add(en.matId);
+        const k = NP.key(en.matId, en.unitId);
+        any[k] = 1;
+        if (en.done && !done[k]) done[k] = l.date;
+      }));
+    const man = {};
+    cids.forEach(cid => { const gm = Store.get('meta', NP.gmId(cid)); Object.entries((gm && gm.marks) || {}).forEach(([k, v]) => { if (v === 'done' || !man[k]) man[k] = v; }); });
+    const out = [];
+    mids.forEach(mid => {
+      const m = NP.mat(mid);
+      const units = (m && m.units) || [];
+      if (!m || m.type !== 'gen' || !units.length) return;
+      const st = units.map(u => {
+        const k = NP.key(mid, u.id), d = done[k];
+        if (d) return d < P.from ? 'prev' : 'now';
+        if (man[k] === 'done') return 'prev';
+        return any[k] || man[k] === 'part' ? 'part' : '';
+      });
+      if (!st.some(v => v === 'now' || v === 'part') && st.every(v => v === 'prev')) return;    // 지난 기간에 이미 끝낸 교재
+      const nowIdx = st.map((v, i) => (v === 'now' ? i : -1)).filter(i => i >= 0);
+      out.push({ name: m.name, day: false, N: units.length, st,
+        nowFrom: nowIdx.length ? units[nowIdx[0]].name : '', nowTo: nowIdx.length ? units[nowIdx[nowIdx.length - 1]].name : '' });
+    });
+    return out.sort((a, b) => ko(a.name, b.name));
+  },
+  // 그래프 아래 한 줄 설명
+  gStat(g) {
+    const u = g.day ? ' Day' : '개';
+    const now = g.cnt.now ? `이번 기간 ${g.nowFrom}${g.nowTo && g.nowTo !== g.nowFrom ? ' ~ ' + (g.day ? g.nowTo.replace('Day ', '') : g.nowTo) : ''} (${g.cnt.now}${u})` : '이번 기간 진척 없음';
+    return [now, `누적 ${g.cnt.done} / ${g.N}${u}`, g.cnt.part ? `진행 중 ${g.cnt.part}${u}` : '', `남은 ${g.cnt.rest + g.cnt.part}${u}`].filter(Boolean);
+  },
+  pct(g) { return g.N ? Math.round(g.cnt.done / g.N * 100) : 0; },
+  // 입력 화면 그래프 (HTML)
+  gHtml(list) {
+    if (!list.length) return '';
+    return list.map(g => `<div class="rp-gr"><div class="rp-gr-h"><b>${esc(g.name)}</b><span class="rp-gr-p">${this.pct(g)}%</span></div>
+      <div class="rp-gr-bar${g.N > 60 ? ' dense' : ''}">${g.st.map(v => `<i class="${v || 'rest'}"></i>`).join('')}</div>
+      <div class="rp-gr-s">${this.gStat(g).map((t, i) => `<span class="${i ? '' : 'nw'}">${esc(t)}</span>`).join('')}</div></div>`).join('');
   },
 
   // 재원생만, 반별로 묶음 (반 없는 학생은 맨 아래 '반 없음')
@@ -129,16 +314,25 @@ const Reports = {
   },
 
   /* ---------- 저장 ---------- */
-  save(sid, month, week, vals) {
+  // graph: { word, gram, read } 그래프 체크 (주간 테스트는 null)
+  save(sid, P, vals, graph) {
     if (!sid || !Store.get('students', sid)) return;
-    const id = this.rid(sid, month, week);
+    const id = this.rid(sid, P);
     const r = Store.get('meta', id);
-    if (!RP_KEYS.some(k => vals[k].trim())) { if (r) Store.del('meta', id); return; }   // 다 비우면 기록을 지운다
-    if (r && RP_KEYS.every(k => (r[k] || '') === vals[k])) return;
+    const g = {};
+    if (graph) RP_GKEYS.forEach(k => { if (graph[k]) g[k] = true; });
+    const gOn = Object.keys(g).length > 0;
+    if (!RP_KEYS.some(k => vals[k].trim()) && !gOn) { if (r) Store.del('meta', id); return; }   // 다 비우면 기록을 지운다
+    if (r && RP_KEYS.every(k => (r[k] || '') === vals[k]) && RP_GKEYS.every(k => this.gOn(r, k) === !!g[k])) return;
     const now = new Date().toISOString();
-    const base = { id, kind: 'report', studentId: sid, month, createdAt: now };
-    if (week) base.week = +week;
-    Store.put('meta', Object.assign({}, r || base, vals, { updatedAt: now }));
+    const base = { id, kind: 'report', studentId: sid, createdAt: now };
+    if (P.mode === 'w' || P.mode === 'm') base.month = P.month;
+    if (P.mode === 'w') base.week = +P.week;
+    if (P.mode === 'q') Object.assign(base, { pmode: 'q', month: P.month, from: P.from, to: P.to });
+    if (P.mode === 'c') Object.assign(base, { pmode: 'c', from: P.from, to: P.to });
+    const nr = Object.assign({}, r || base, vals, { updatedAt: now });
+    if (graph) { if (gOn) nr.graph = g; else delete nr.graph; }
+    Store.put('meta', nr);
   },
   // 화면의 입력칸 내용을 바로 저장
   flushSave() {
@@ -147,9 +341,12 @@ const Reports = {
     if (!box) return;
     const vals = {};
     RP_KEYS.forEach(k => { const ta = $(`textarea[data-k="${k}"]`, box); vals[k] = ta ? stripZws(ta.value) : ''; });
-    this.save(box.dataset.sid, box.dataset.month, +box.dataset.week || 0, vals);
+    const P = this.pkParse(box.dataset.pk);
+    let graph = null;
+    if (P.mode !== 'w') { graph = {}; RP_GKEYS.forEach(k => { const cb = $(`input[data-g="${k}"]`, box); graph[k] = !!(cb && cb.checked && !cb.disabled); }); }
+    this.save(box.dataset.sid, P, vals, graph);
     const it = $(`#main .rp-st[data-sid="${box.dataset.sid}"]`);
-    if (it) it.classList.toggle('done', RP_KEYS.some(k => vals[k].trim()));
+    if (it) it.classList.toggle('done', RP_KEYS.some(k => vals[k].trim()) || (graph && RP_GKEYS.some(k => graph[k])));
     this.updCount();
     this.updCopy();
   },
@@ -169,20 +366,37 @@ const Reports = {
     if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => this.stickTop($('#main')), 100)); }
   },
 
+  /* ---------- Report 기간 이동 (제목줄) ----------
+     1달: ‹ 2026년 11월 › 지난달 / 3달: ‹ 2026년 9~11월 › 지난 분기 / 직접 지정: 시작일 ~ 끝날 */
+  pNavHtml(P) {
+    if (P.mode === 'c') {
+      return `<div class="rp-cnav"><input type="date" data-cf value="${esc(P.from)}" aria-label="시작일"><span>~</span><input type="date" data-ct value="${esc(P.to)}" aria-label="끝날"></div>`;
+    }
+    const q = P.mode === 'q';
+    const isDef = q ? P.month === this.defQ() : P.month === this.defMonth();
+    const [y, m] = P.month.split('-').map(Number);
+    return `<div class="dnav dnav-m">
+      <button type="button" class="dnav-arr" data-rnav="-1" title="${q ? '이전 분기' : '이전 달'}" aria-label="${q ? '이전 분기' : '이전 달'}">‹</button>
+      ${q ? `<span class="dnav-ttl rp-qttl">${esc(this.pLabel(P))}</span>` : `<button type="button" class="dnav-ttl" data-rmpick title="년·월 고르기">${y}년 ${m}월<i>▾</i></button>`}
+      <button type="button" class="dnav-arr" data-rnav="1" title="${q ? '다음 분기' : '다음 달'}" aria-label="${q ? '다음 분기' : '다음 달'}">›</button>
+      <button type="button" class="dnav-now${isDef ? ' is-cur' : ''}" data-rnav="0" ${isDef ? 'disabled' : ''} title="${q ? '끝난 지난 분기로' : '지난달로'}">${q ? '지난 분기' : '지난달'}</button></div>`;
+  },
+
   /* ---------- 화면 ---------- */
   render(main) {
     if (!this.month) this.month = App.selDate.slice(0, 7);
-    const [Y, M] = this.month.split('-').map(Number);
     const cfg = this.cfg();
     const groups = this.groups();
     const ids = new Set(groups.flatMap(g => g.list.map(s => s.id)));
     if (this.sid && !ids.has(this.sid)) this.sid = '';
-    const wk = this.tabWeek();
     const isSum = this.view === 'sum';
+    const P = this.curP();
+    const wk = P.mode === 'w' ? P.week : 0;
+    const isRp = !isSum && this.tab !== 'week';
 
     queueMicrotask(() => this.stickTop(main));   // 다 그린 뒤 고정 머리 높이 맞추기
     let h = `<div class="rp-page"><div class="rp-top"><div class="page-head"><h1>Report</h1>
-      ${NavBar.month(this.month)}
+      ${isRp ? this.pNavHtml(P) : NavBar.month(this.month)}
       <button class="btn sm rp-sumbtn${isSum ? ' on' : ''}" data-rp="sum" title="이 달 반별 리포트 작성(발송) 현황">월별 요약</button>
       <button class="btn sm pdf" data-rp="pdf" title="이 달 반별 리포트 현황을 A4로 인쇄 · PDF 저장">PDF 저장</button>
       <button class="btn sm" data-rp="cfg">⚙ 설정</button></div>`;
@@ -195,10 +409,14 @@ const Reports = {
       return;
     }
 
-    // 탭 (월간 리포트 | 주간 테스트) + 주간이면 주차 고르기
-    h += `<div class="tabs rp-tabs"><button type="button" data-rptab="week" class="${this.tab === 'week' ? 'active' : ''}">주간 테스트</button><button type="button" data-rptab="month" class="${this.tab === 'month' ? 'active' : ''}">월간 리포트</button></div></div>`;   // rp-top 닫기
+    // 탭 (Report | 주간 테스트) + 주간이면 주차 고르기 / Report면 기간 고르기
+    h += `<div class="tabs rp-tabs"><button type="button" data-rptab="week" class="${this.tab === 'week' ? 'active' : ''}">주간 테스트</button><button type="button" data-rptab="month" class="${this.tab === 'month' ? 'active' : ''}">Report</button></div></div>`;   // rp-top 닫기
     if (this.tab === 'week') {
       h += `<div class="rp-weeks">${this.weeksOf(this.month).map(w => `<button type="button" data-wk="${w.n}" class="${w.n === wk ? 'on' : ''}"><b>${w.n}주차</b><small>${this.wkRange(w)}</small></button>`).join('')}</div>`;
+    } else {
+      const sub = { m: '월간 리포트', q: '분기별 리포트', c: '리포트' };
+      h += `<div class="rp-weeks rp-modes">${RP_MODES.map(([k, t]) => `<button type="button" data-rmode="${k}" class="${k === this.rmode ? 'on' : ''}"><b>${t}</b><small>${sub[k]}</small></button>`).join('')}
+        <div class="rp-pinfo"><b>${esc(this.pLabel(P))}</b><span>${this.dTxt(P.from, true)} – ${this.dTxt(P.to, P.from.slice(0, 4) !== P.to.slice(0, 4))}</span>${P.mode === 'q' ? `<span class="rp-send">${this.qSend(P)}</span>` : ''}</div></div>`;
     }
 
     // 왼쪽: 학생 목록
@@ -207,7 +425,7 @@ const Reports = {
     groups.forEach(g => {
       lh += `<div class="rp-grp">${g.c ? Classes.dot(g.c) + esc(g.c.name) : '반 없음'}</div>`;
       g.list.forEach(s => {
-        const done = this.hasText(this.rec(s.id, this.month, wk));
+        const done = this.hasCont(this.rec(s.id, P));
         n++; if (done) d++;
         lh += `<button type="button" class="rp-st ${done ? 'done' : ''} ${s.id === this.sid ? 'on' : ''}" data-sid="${s.id}" title="${done ? '작성함' : '아직 작성 안 함'}">
           <b>${esc(s.name)}</b><span class="tag">${esc(stTag(s))}</span><span class="mk"></span></button>`;
@@ -219,14 +437,22 @@ const Reports = {
     const s = this.sid ? Store.get('students', this.sid) : null;
     if (!s) h += `<div class="panel"><div class="empty">왼쪽에서 학생을 고르세요.</div></div>`;
     else {
-      const r = this.rec(s.id, this.month, wk) || {};
+      const r = this.rec(s.id, P) || {};
       const labels = wk ? cfg.wlabels : cfg.labels;
       const w = wk ? this.wkOf(this.month, wk) : null;
-      const when = wk ? `${M}월 ${wk}주차 (${this.wkRange(w)})` : `${Y}년 ${M}월`;
-      h += `<div class="panel rp-ed ${wk ? 'is-week' : 'is-month'}" data-rp-ed data-sid="${s.id}" data-month="${this.month}" data-week="${wk || ''}">
-        <h2><span class="rp-kind">${wk ? '주간 테스트' : '월간 리포트'}</span>${esc(s.name)}<span class="sub">${esc(stTag(s))} · ${when}</span></h2>
-        <div class="muted small" style="margin:-6px 0 12px">입력한 영역만 ${wk ? '주간 테스트' : '리포트'}에 실립니다. 입력하면 바로 저장됩니다.</div>
-        ${RP_AREAS.map(([k]) => `<div class="rp-area"><label>${esc(labels[k])}</label><textarea data-k="${k}" rows="4">${esc(r[k] || '')}</textarea></div>`).join('')}
+      const when = wk ? `${+this.month.slice(5, 7)}월 ${wk}주차 (${this.wkRange(w)})` : this.pLabel(P) + (P.mode === 'q' ? ' · ' + this.qSend(P) : '');
+      const area = (k) => {
+        const ta = `<textarea data-k="${k}" rows="4">${esc(r[k] || '')}</textarea>`;
+        if (wk || !RP_GKEYS.includes(k)) return `<div class="rp-area"><label>${esc(labels[k])}</label>${ta}</div>`;
+        const list = this.prog(s.id, P, k), on = this.gOn(r, k) && list.length;
+        return `<div class="rp-area${on ? ' g-on' : ''}" data-ga="${k}"><div class="rp-area-h"><label>${esc(labels[k])}</label>
+          <label class="chk rp-gchk${list.length ? '' : ' off'}" title="${list.length ? '체크하면 리포트에 진척 그래프가 함께 실립니다' : '이 기간에 연결된 교재 기록이 없습니다'}"><input type="checkbox" data-g="${k}" ${on ? 'checked' : ''} ${list.length ? '' : 'disabled'}>그래프${list.length ? '' : ' <small>(교재 기록 없음)</small>'}</label></div>
+          ${list.length ? `<div class="rp-gbox">${this.gHtml(list)}</div>` : ''}${ta}</div>`;
+      };
+      h += `<div class="panel rp-ed ${wk ? 'is-week' : 'is-month'}" data-rp-ed data-sid="${s.id}" data-pk="${esc(this.pkStr(P))}">
+        <h2><span class="rp-kind">${RP_KIND[P.mode]}</span>${esc(s.name)}<span class="sub">${esc(stTag(s))} · ${esc(when)}</span></h2>
+        <div class="muted small" style="margin:-6px 0 12px">입력한 영역만 ${wk ? '주간 테스트' : 'Report'}에 실립니다. 입력하면 바로 저장됩니다.${wk ? '' : ' 단어·문법·독해는 그래프를 체크하면 진척 그래프가 메모 위에 함께 실립니다.'}</div>
+        ${RP_AREAS.map(([k]) => area(k)).join('')}
         <div class="rp-acts"><button class="btn" data-rp="pv">미리보기</button><button class="btn rp-reset" data-rp="reset" title="이 학생의 이 칸들을 모두 비웁니다">초기화</button>
           <button class="btn primary" data-rp="jpg">JPG 저장</button>
           <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)"><span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span></button></div></div>`;
@@ -238,41 +464,48 @@ const Reports = {
     this.updCopy();
   },
 
-  /* ---------- 월별 요약 (반별 · 월간 + 1~5주차) ---------- */
+  /* ---------- 월별 요약 (반별 · 1달 Report + 분기 Report(2·5·8·11월) + 1~5주차) ----------
+     분기 Report는 분기 마지막 달의 요약에 나온다 (보내는 달 = 다음 달) */
+  sumCols() {
+    const cols = [{ k: 'm', t: 'Report', sub: '월간', P: this.mkP('m', this.month), cls: 'mc' }];
+    if (this.isQEnd(this.month)) {
+      const Q = this.mkP('q', this.month);
+      cols.push({ k: 'q', t: 'Report', sub: `분기 ${+Q.from.slice(5, 7)}~${+Q.to.slice(5, 7)}월`, P: Q, cls: 'mc qc', title: `${this.pLabel(Q)} 분기 · ${this.qSend(Q)}` });
+    }
+    this.weeksOf(this.month).forEach(w => cols.push({ k: String(w.n), t: `${w.n}주차`, sub: this.wkRange(w), P: this.mkP('w', this.month, w.n), cls: 'wc' }));
+    return cols;
+  },
   sumData(groups) {
-    const weeks = this.weeksOf(this.month);
-    const tot = { m: 0, w: weeks.map(() => 0), n: 0 };
+    const cols = this.sumCols();
+    const tot = { v: cols.map(() => 0), n: 0 };
     const rows = groups.map(g => {
-      const cnt = { m: 0, w: weeks.map(() => 0) };
+      const cnt = cols.map(() => 0);
       const list = g.list.map(s => {
-        const m = this.hasText(this.rec(s.id, this.month, 0));
-        const w = weeks.map(x => this.hasText(this.rec(s.id, this.month, x.n)));
-        if (m) cnt.m++;
-        w.forEach((v, i) => { if (v) cnt.w[i]++; });
-        return { s, m, w };
+        const v = cols.map(c => this.hasCont(this.rec(s.id, c.P)));
+        v.forEach((x, i) => { if (x) cnt[i]++; });
+        return { s, v };
       });
-      tot.m += cnt.m; cnt.w.forEach((v, i) => { tot.w[i] += v; }); tot.n += list.length;
+      cnt.forEach((x, i) => { tot.v[i] += x; }); tot.n += list.length;
       return { c: g.c, list, cnt };
     });
-    return { weeks, rows, tot };
+    return { cols, rows, tot };
   },
   sumHtml(groups) {
-    const [Y, M] = this.month.split('-').map(Number);
-    const { weeks, rows, tot } = this.sumData(groups);
+    const { cols, rows, tot } = this.sumData(groups);
     if (!tot.n) return '<div class="panel"><div class="empty">재원생이 없습니다.</div></div>';
     const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
-    const chip = (t, a, b, key) => `<div class="rp-chip" ${key}><span class="t">${t}</span><b>${a}<small> / ${b}</small></b><span class="bar"><i style="width:${pct(a, b)}%"></i></span></div>`;
-    let h = `<div class="rp-sum-top">${chip('월간 리포트', tot.m, tot.n, 'data-sgo="m"')}${weeks.map((w, i) => chip(`${w.n}주차 <small>${this.wkRange(w)}</small>`, tot.w[i], tot.n, `data-sgo="${w.n}"`)).join('')}</div>`;
-    h += `<div class="toolbar small soft"><span>저장된 리포트를 보낸 것으로 봅니다. ● 작성(발송) · ○ 미작성 — 칸을 누르면 그 학생의 입력 화면으로 갑니다.</span></div>`;
+    const chip = (c, a, b) => `<div class="rp-chip${c.k === 'q' ? ' is-q' : ''}" data-sgo="${c.k}"${c.title ? ` title="${esc(c.title)}"` : ''}><span class="t">${c.t} <small>${c.sub}</small></span><b>${a}<small> / ${b}</small></b><span class="bar"><i style="width:${pct(a, b)}%"></i></span></div>`;
+    let h = `<div class="rp-sum-top">${cols.map((c, i) => chip(c, tot.v[i], tot.n)).join('')}</div>`;
+    const hasQ = cols.some(c => c.k === 'q');
+    h += `<div class="toolbar small soft"><span>저장된 리포트를 보낸 것으로 봅니다. ● 작성(발송) · ○ 미작성 — 칸을 누르면 그 학생의 입력 화면으로 갑니다.${hasQ ? ` · 분기 Report(${esc(cols[1].title)})는 분기 마지막 달인 이 달 요약에 나옵니다.` : ' · 분기 Report는 분기 마지막 달(2·5·8·11월) 요약에 나옵니다.'}</span></div>`;
     rows.forEach(g => {
       if (!g.list.length) return;
       h += `<div class="panel rp-sum-sec"><div class="ab-sec-head"><h2>${g.c ? Classes.dot(g.c) + esc(g.c.name) : '반 없음'}<span class="sub">${g.list.length}명</span></h2></div>
-        <div class="tbl-wrap"><table class="tbl compact rp-sum"><thead><tr><th class="nm">이름</th><th class="mc">월간 리포트</th>${weeks.map(w => `<th class="wc">${w.n}주차<small>${this.wkRange(w)}</small></th>`).join('')}</tr></thead><tbody>`;
+        <div class="tbl-wrap"><table class="tbl compact rp-sum"><thead><tr><th class="nm">이름</th>${cols.map(c => `<th class="${c.cls}">${c.t}<small>${c.sub}</small></th>`).join('')}</tr></thead><tbody>`;
       g.list.forEach(o => {
-        const cell = (on, wkn, cls) => `<td class="${cls} ${on ? 'yes' : 'no'}" data-sc="${o.s.id}" data-sw="${wkn}" title="${on ? '작성(발송)' : '미작성'}"><span class="rp-dot"></span></td>`;
-        h += `<tr><td class="nm"><b>${esc(o.s.name)}</b> <span class="tag">${esc(stTag(o.s))}</span></td>${cell(o.m, 0, 'mc')}${o.w.map((v, i) => cell(v, weeks[i].n, 'wc')).join('')}</tr>`;
+        h += `<tr><td class="nm"><b>${esc(o.s.name)}</b> <span class="tag">${esc(stTag(o.s))}</span></td>${o.v.map((on, i) => `<td class="${cols[i].cls} ${on ? 'yes' : 'no'}" data-sc="${o.s.id}" data-sw="${cols[i].k}" title="${on ? '작성(발송)' : '미작성'}"><span class="rp-dot"></span></td>`).join('')}</tr>`;
       });
-      h += `</tbody><tfoot><tr><td class="nm">작성</td><td class="mc">${g.cnt.m} / ${g.list.length}</td>${g.cnt.w.map(v => `<td class="wc">${v} / ${g.list.length}</td>`).join('')}</tr></tfoot></table></div></div>`;
+      h += `</tbody><tfoot><tr><td class="nm">작성</td>${g.cnt.map((v, i) => `<td class="${cols[i].cls}">${v} / ${g.list.length}</td>`).join('')}</tr></tfoot></table></div></div>`;
     });
     return h;
   },
@@ -280,19 +513,19 @@ const Reports = {
   pdf() {
     this.flushSave();
     const [Y, M] = this.month.split('-').map(Number);
-    const { weeks, rows, tot } = this.sumData(this.groups());
+    const { cols, rows, tot } = this.sumData(this.groups());
     if (!tot.n) { toast('재원생이 없습니다'); return; }
-    const cols = `<colgroup><col class="c-nm"><col class="c-m">${weeks.map(() => '<col>').join('')}</colgroup>`;
-    const head = `<tr><th class="nm">이름</th><th>월간 리포트</th>${weeks.map(w => `<th>${w.n}주차<small>${this.wkRange(w)}</small></th>`).join('')}</tr>`;
+    const colg = `<colgroup><col class="c-nm">${cols.map(c => c.k === 'm' || c.k === 'q' ? '<col class="c-m">' : '<col>').join('')}</colgroup>`;
+    const head = `<tr><th class="nm">이름</th>${cols.map(c => `<th>${c.t}<small>${c.sub}</small></th>`).join('')}</tr>`;
     let body = '';
     rows.forEach(g => {
       if (!g.list.length) return;
-      const ttl = `<tr><th class="ttl" colspan="${weeks.length + 2}">${g.c ? `<span class="dot" style="background:${Classes.colorOf(g.c)}"></span>${esc(g.c.name)}` : '반 없음'}<span class="sub">${g.list.length}명</span></th></tr>`;
-      const trs = g.list.map(o => `<tr><td class="nm"><b>${esc(o.s.name)}</b> <span class="tag">${esc(stTag(o.s))}</span></td><td class="${o.m ? 'y' : 'n'}">${o.m ? '●' : '○'}</td>${o.w.map(v => `<td class="${v ? 'y' : 'n'}">${v ? '●' : '○'}</td>`).join('')}</tr>`).join('');
-      const ft = `<tr class="ft"><td class="nm">작성</td><td>${g.cnt.m} / ${g.list.length}</td>${g.cnt.w.map(v => `<td>${v} / ${g.list.length}</td>`).join('')}</tr>`;
-      body += `<table>${cols}<thead>${ttl}${head}</thead><tbody>${trs}${ft}</tbody></table>`;
+      const ttl = `<tr><th class="ttl" colspan="${cols.length + 1}">${g.c ? `<span class="dot" style="background:${Classes.colorOf(g.c)}"></span>${esc(g.c.name)}` : '반 없음'}<span class="sub">${g.list.length}명</span></th></tr>`;
+      const trs = g.list.map(o => `<tr><td class="nm"><b>${esc(o.s.name)}</b> <span class="tag">${esc(stTag(o.s))}</span></td>${o.v.map(v => `<td class="${v ? 'y' : 'n'}">${v ? '●' : '○'}</td>`).join('')}</tr>`).join('');
+      const ft = `<tr class="ft"><td class="nm">작성</td>${g.cnt.map(v => `<td>${v} / ${g.list.length}</td>`).join('')}</tr>`;
+      body += `<table>${colg}<thead>${ttl}${head}</thead><tbody>${trs}${ft}</tbody></table>`;
     });
-    const summary = `<div class="tot"><span>월간 리포트 <b>${tot.m}</b> / ${tot.n}</span>${weeks.map((w, i) => `<span>${w.n}주차 <b>${tot.w[i]}</b> / ${tot.n}</span>`).join('')}</div>`;
+    const summary = `<div class="tot">${cols.map((c, i) => `<span>${c.t}${c.k === 'm' || c.k === 'q' ? '(' + c.sub + ')' : ''} <b>${tot.v[i]}</b> / ${tot.n}</span>`).join('')}</div>`;
     const title = `Report현황_${this.month}`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
       @page { size: A4 portrait; margin: 10mm; }
@@ -342,46 +575,63 @@ const Reports = {
         else { const [y, mo] = this.month.split('-').map(Number); const dt = new Date(y, mo - 1 + +m.dataset.m, 1); this.month = dt.getFullYear() + '-' + pad(dt.getMonth() + 1); }
         App.render(); return;
       }
+      // Report 기간: 1달 · 3달 · 직접 지정 / 이동
+      const rmd = e.target.closest('[data-rmode]');
+      if (rmd) { if (rmd.dataset.rmode !== this.rmode) { this.flushSave(); this.rmode = rmd.dataset.rmode; App.render(); } return; }
+      if (e.target.closest('[data-rmpick]')) { const cur = this.curP().month; NavBar.pickMonth(cur).then(v => { if (v && v !== cur) { this.flushSave(); this.rmonth = v; App.render(); } }); return; }
+      const rn = e.target.closest('[data-rnav]');
+      if (rn) {
+        this.flushSave();
+        const n = +rn.dataset.rnav, q = this.rmode === 'q';
+        if (q) this.rq = n ? this.ymAdd(this.curP().month, n * 3) : this.defQ();
+        else this.rmonth = n ? this.ymAdd(this.curP().month, n) : this.defMonth();
+        App.render(); return;
+      }
       const tb = e.target.closest('[data-rptab]');
       if (tb) { if (tb.dataset.rptab !== this.tab) { this.flushSave(); this.tab = tb.dataset.rptab; App.render(); } return; }
       const wb = e.target.closest('[data-wk]');
       if (wb) { if (+wb.dataset.wk !== this.week) { this.flushSave(); this.week = +wb.dataset.wk; App.render(); } return; }
-      // 요약: 칸 → 그 학생 입력 화면 / 위쪽 현황 → 그 탭(주차)
+      // 요약: 칸 → 그 학생 입력 화면 / 위쪽 현황 → 그 탭(1달 · 분기 · 주차)
+      const go = (k) => {
+        if (k === 'm' || k === 'q') { this.tab = 'month'; this.rmode = k; if (k === 'm') this.rmonth = this.month; else this.rq = this.month; }
+        else { this.tab = 'week'; this.week = +k; }
+        this.view = 'edit';
+        App.render();
+      };
       const sc = e.target.closest('[data-sc]');
-      if (sc) {
-        const w = +sc.dataset.sw;
-        this.sid = sc.dataset.sc; this.tab = w ? 'week' : 'month'; if (w) this.week = w; this.view = 'edit';
-        App.render(); return;
-      }
+      if (sc) { this.sid = sc.dataset.sc; go(sc.dataset.sw); return; }
       const sg = e.target.closest('[data-sgo]');
-      if (sg) {
-        const w = sg.dataset.sgo === 'm' ? 0 : +sg.dataset.sgo;
-        this.tab = w ? 'week' : 'month'; if (w) this.week = w; this.view = 'edit';
-        App.render(); return;
-      }
+      if (sg) { go(sg.dataset.sgo); return; }
       const st = e.target.closest('.rp-st[data-sid]');
       if (st) { this.flushSave(); this.sid = st.dataset.sid; App.render(); return; }
       const b = e.target.closest('[data-rp]');
       if (!b) return;
       const a = b.dataset.rp;
       if (a === 'cfg') { this.flushSave(); this.openCfg(); return; }
-      if (a === 'sum') { this.flushSave(); this.view = this.view === 'sum' ? 'edit' : 'sum'; App.render(); return; }
+      if (a === 'sum') {
+        this.flushSave();
+        // Report 탭에서 요약을 열면 지금 고른 달(분기면 분기 마지막 달)의 요약으로
+        if (this.view !== 'sum' && this.tab === 'month' && this.rmode !== 'c') this.month = this.curP().month;
+        this.view = this.view === 'sum' ? 'edit' : 'sum'; App.render(); return;
+      }
       if (a === 'pdf') { this.pdf(); return; }
-      if (a === 'reset') {          // 이 학생의 지금 탭(월간 / 그 주차) 입력칸을 모두 비움 → 기록 삭제
+      if (a === 'reset') {          // 이 학생의 지금 탭(Report 그 기간 / 그 주차) 입력칸을 모두 비움 → 기록 삭제
         const s = Store.get('students', this.sid);
-        confirmDlg(`${s ? s.name : ''} 학생의 ${this.tab === 'week' ? this.curWeek() + '주차 주간 테스트' : '월간 리포트'} 내용을 모두 지울까요?`, '초기화', true).then(ok => {
+        const P = this.curP();
+        confirmDlg(`${s ? s.name : ''} 학생의 ${P.mode === 'w' ? P.week + '주차 주간 테스트' : this.pLabel(P) + ' ' + RP_KIND[P.mode]} 내용을 모두 지울까요?`, '초기화', true).then(ok => {
           if (!ok) return;
           $$('#main [data-rp-ed] textarea[data-k]').forEach(ta => { ta.value = ''; });
+          $$('#main [data-rp-ed] input[data-g]').forEach(cb => { cb.checked = false; const ar = cb.closest('[data-ga]'); if (ar) ar.classList.remove('g-on'); });
           this.flushSave();
           toast('초기화했습니다');
         });
         return;
       }
       this.flushSave();
-      const wk = this.tabWeek();
-      if (a === 'pv') this.preview(this.sid, this.month, wk);
-      else if (a === 'jpg') this.saveJpg(this.sid, this.month, wk);
-      else if (a === 'copy') this.copyOne(this.sid, this.month, wk);
+      const P = this.curP();
+      if (a === 'pv') this.preview(this.sid, P);
+      else if (a === 'jpg') this.saveJpg(this.sid, P);
+      else if (a === 'copy') this.copyOne(this.sid, P);
     };
     main.oninput = (e) => {
       if (!e.target.matches('textarea[data-k]')) return;
@@ -390,6 +640,21 @@ const Reports = {
     };
     main.onchange = (e) => {
       if (e.target.matches('textarea[data-k]')) this.flushSave();
+      // 그래프 체크: 화면의 그래프를 보이고/숨기고 바로 저장
+      if (e.target.matches('input[data-g]')) {
+        const ar = e.target.closest('[data-ga]');
+        if (ar) ar.classList.toggle('g-on', e.target.checked);
+        this.flushSave();
+      }
+      // 직접 지정 기간
+      if (e.target.matches('[data-cf], [data-ct]')) {
+        const f = $('#main [data-cf]'), t = $('#main [data-ct]');
+        if (!isYmd(f.value) || !isYmd(t.value)) return;
+        this.flushSave();
+        const P = this.mkP('c', f.value, t.value);
+        this.cfrom = P.from; this.cto = P.to;
+        App.render();
+      }
     };
   },
 
@@ -411,16 +676,22 @@ const Reports = {
           <button type="button" class="btn sm danger" data-logo-del>로고 삭제</button></div>
         <label>학생 표시</label><input type="text" name="sub" value="${esc(c.sub)}" placeholder="${esc(RP_DEF.sub)}">
         <label class="top">리포트 대상 반</label><div class="pick-list wt-cfg">${this.cfgClasses(c.excl).map(o => `<label><input type="checkbox" data-xc="${o.k}" ${c.excl.includes(o.k) ? '' : 'checked'}>${o.c ? Classes.dot(o.c) + '<b>' + esc(o.c.name) + '</b>' : '<b>반 없음</b>'}</label>`).join('')}</div>
-        <div class="full hint" style="margin-top:-4px">체크를 끈 반은 월간 리포트·주간 테스트 모두에서 빠집니다 (학생 목록·월별 요약·통계·PDF). 여러 반에 다니는 학생은 앞 순서의 반으로 봅니다.</div>
-        <div class="full rp-cfg-h">월간 리포트</div>
+        <div class="full hint" style="margin-top:-4px">체크를 끈 반은 Report·주간 테스트 모두에서 빠집니다 (학생 목록·월별 요약·통계·PDF). 여러 반에 다니는 학생은 앞 순서의 반으로 봅니다.</div>
+        <div class="full rp-cfg-h">Report · 1달 (월간 리포트)</div>
         <label>제목 문구</label><input type="text" name="title" value="${esc(c.title)}" placeholder="${esc(RP_DEF.title)}">
         <label>파일 이름</label><input type="text" name="file" value="${esc(c.file)}" placeholder="${esc(RP_DEF.file)}">
-        <label class="top">영역 제목</label><div class="rp-lbls">${RP_AREAS.map(([k, t]) => `<input type="text" name="lb_${k}" value="${esc(c.labels[k])}" placeholder="${t}">`).join('')}</div>
+        <div class="full rp-cfg-h">Report · 3달 (분기별 리포트)</div>
+        <label>제목 문구</label><input type="text" name="qtitle" value="${esc(c.qtitle)}" placeholder="${esc(RP_DEF.qtitle)}">
+        <label>파일 이름</label><input type="text" name="qfile" value="${esc(c.qfile)}" placeholder="${esc(RP_DEF.qfile)}">
+        <div class="full rp-cfg-h">Report · 직접 지정 (리포트)</div>
+        <label>제목 문구</label><input type="text" name="ctitle" value="${esc(c.ctitle)}" placeholder="${esc(RP_DEF.ctitle)}">
+        <label>파일 이름</label><input type="text" name="cfile" value="${esc(c.cfile)}" placeholder="${esc(RP_DEF.cfile)}">
+        <label class="top">Report 영역 제목</label><div class="rp-lbls">${RP_AREAS.map(([k, t]) => `<input type="text" name="lb_${k}" value="${esc(c.labels[k])}" placeholder="${t}">`).join('')}</div>
         <div class="full rp-cfg-h">주간 테스트</div>
         <label>제목 문구</label><input type="text" name="wtitle" value="${esc(c.wtitle)}" placeholder="${esc(RP_DEF.wtitle)}">
         <label>파일 이름</label><input type="text" name="wfile" value="${esc(c.wfile)}" placeholder="${esc(RP_DEF.wfile)}">
         <label class="top">영역 제목</label><div class="rp-lbls">${RP_AREAS.map(([k, t]) => `<input type="text" name="wl_${k}" value="${esc(c.wlabels[k])}" placeholder="${t}">`).join('')}</div>
-        <div class="full hint">{년} {월} {주} {이름} {학교} 를 넣으면 자동으로 바뀝니다. ({학교} = 금천고1 처럼 학교·학년, {주} = 주차 숫자) · 학생 표시를 비우면 넣지 않습니다. · 파일이 여러 장이면 이름 뒤에 _1, _2 가 붙습니다.</div>
+        <div class="full hint">{년} {월} {주} {기간} {이름} {학교} 를 넣으면 자동으로 바뀝니다. ({학교} = 금천고1 처럼 학교·학년, {주} = 주차 숫자, {년} {월} = 기간이 시작하는 달, {기간} = 2026년 9~11월 처럼 기간) · 학생 표시를 비우면 넣지 않습니다. · 파일이 여러 장이면 이름 뒤에 _1, _2 가 붙습니다.</div>
       </div>`,
       onMount: (b) => {
         showLogo(b);
@@ -438,6 +709,7 @@ const Reports = {
           $('[name=title]', m.body).value = RP_DEF.title;
           $('[name=sub]', m.body).value = RP_DEF.sub;
           $('[name=file]', m.body).value = RP_DEF.file;
+          ['qtitle', 'qfile', 'ctitle', 'cfile'].forEach(n => { $(`[name=${n}]`, m.body).value = RP_DEF[n]; });
           $('[name=wtitle]', m.body).value = RP_DEF.wtitle;
           $('[name=wfile]', m.body).value = RP_DEF.wfile;
           RP_AREAS.forEach(([k, t]) => { $(`[name=lb_${k}]`, m.body).value = t; $(`[name=wl_${k}]`, m.body).value = t; });
@@ -451,6 +723,7 @@ const Reports = {
           const old = Store.get('meta', RP_CFG_ID) || { id: RP_CFG_ID, kind: 'rpcfg' };
           const excl = $$('[data-xc]', m.body).filter(i => !i.checked).map(i => i.dataset.xc);
           Store.put('meta', Object.assign({}, old, { academy: g('academy'), logo, title: g('title'), sub: g('sub'), file: g('file'), labels,
+            qtitle: g('qtitle'), qfile: g('qfile'), ctitle: g('ctitle'), cfile: g('cfile'),
             wtitle: g('wtitle'), wfile: g('wfile'), wlabels, excl, updatedAt: new Date().toISOString() }));
           toast('설정을 저장했습니다'); App.render();
         } },
@@ -487,7 +760,7 @@ const Reports = {
 
   /* =========================================================
      이미지 만들기 (A4 비율 1240 × 1754)
-     월간 리포트: 흰 바탕 + 네이비·골드 (단정하고 격식 있는 보고서)
+     Report(월간·분기별·리포트): 흰 바탕 + 네이비·골드 (단정하고 격식 있는 보고서) · 그래프를 체크한 영역은 진척 그래프 상자
      주간 테스트: 딥 틸 머리띠 + 학생 카드 + 알약 모양 영역 제목 (산뜻한 성적표)
      ========================================================= */
   W: 1240, H: 1754, MX: 100, TOP: 96,
@@ -534,7 +807,7 @@ const Reports = {
   // 2026. 11. 16 (월)
   dTxt(s, withY) { const d = parseYmd(s); return (withY ? d.getFullYear() + '. ' : '') + (d.getMonth() + 1) + '. ' + d.getDate() + ' (' + DOW[d.getDay()] + ')'; },
 
-  /* ---------- 디자인: 월간 리포트 (네이비 · 골드) ---------- */
+  /* ---------- 디자인: Report (네이비 · 골드) — 1달 · 3달 · 직접 지정 공통, 오른쪽 위 영문·기간 표시만 다름 ---------- */
   TM: {
     C: { navy: '#16263D', gold: '#B08A4E', ink: '#27303C', soft: '#5E6A78', mute: '#98A1AC', line: '#E3DED4', cream: '#F7F4EE' },
     BODY: 28, BODY_LH: 50, HEAD_H: 74, GAP: 42, bodyDX: 64, BOTTOM: 1754 - 150, contY: 96 + 76,
@@ -548,13 +821,13 @@ const Reports = {
       if (x.logo) cx.drawImage(x.logo, MX, y + (rowH - x.lh) / 2, x.lw, x.lh);
       if (x.academy) {
         R.font(cx, 700, 34); cx.fillStyle = C.navy; cx.textBaseline = 'middle';
-        cx.fillText(x.academy, MX + (x.logo ? x.lw + 24 : 0), y + rowH / 2, W - MX * 2 - (x.logo ? x.lw + 24 : 0) - 300);
+        cx.fillText(x.academy, MX + (x.logo ? x.lw + 24 : 0), y + rowH / 2, W - MX * 2 - (x.logo ? x.lw + 24 : 0) - 360);
       }
       cx.textAlign = 'right'; cx.textBaseline = 'middle';
       R.font(cx, 700, 20); R.ls(cx, '6px'); cx.fillStyle = C.gold;
-      cx.fillText('MONTHLY REPORT', W - MX + 6, y + rowH / 2 - 17);
+      cx.fillText(x.en, W - MX + 6, y + rowH / 2 - 17);
       R.ls(cx, '0px'); R.font(cx, 800, 30); cx.fillStyle = C.navy;
-      cx.fillText(`${x.Y}. ${pad(x.M)}`, W - MX, y + rowH / 2 + 19);
+      cx.fillText(x.tag, W - MX, y + rowH / 2 + 19);
       cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
       y += rowH + 28;
       cx.fillStyle = C.navy; cx.fillRect(MX, y, W - MX * 2, 3);
@@ -603,13 +876,65 @@ const Reports = {
       R.font(cx, 400, this.BODY); cx.fillStyle = this.C.ink;
       cx.fillText(it.text, R.MX + this.bodyDX, it.y + 35);
     },
+    // 진척 그래프 상자 (교재 하나): 교재 이름 · 진척률 / 칸 막대 / 처음·끝 숫자 / 설명 줄 + 색 안내
+    GRAPH_H: 238, GRAPH_GAP: 18,
+    GC: { prev: '#9AA8BB', now: '#B08A4E', part: '#E7D5B1', rest: '#ECE7DD' },
+    graph(R, cx, it) {
+      const { W, MX } = R, C = this.C, GC = this.GC, g = it.g;
+      const x0 = MX + this.bodyDX, w = W - MX - x0, y0 = it.y + 4, h = this.GRAPH_H - this.GRAPH_GAP;
+      cx.fillStyle = C.cream; R.rr(cx, x0, y0, w, h, 12); cx.fill();
+      const px = x0 + 28, pw = w - 56;
+      // 교재 이름 · 진척률
+      cx.textBaseline = 'alphabetic';
+      R.font(cx, 800, 40); cx.fillStyle = C.navy; cx.textAlign = 'right';
+      const pct = R.pct(g) + '%';
+      cx.fillText(pct, px + pw, y0 + 54);
+      const pw2 = cx.measureText(pct).width;
+      R.font(cx, 600, 19); cx.fillStyle = C.mute; cx.fillText('완료', px + pw - pw2 - 10, y0 + 52);
+      cx.textAlign = 'left';
+      R.font(cx, 700, 27); cx.fillStyle = C.ink;
+      cx.fillText(g.name, px, y0 + 50, pw - pw2 - 90);
+      // 칸 막대
+      const by = y0 + 74, bh = 30, n = g.N, gap = n <= 60 ? 3 : 0, cw = (pw - gap * (n - 1)) / n;
+      cx.save(); R.rr(cx, px, by, pw, bh, 6); cx.clip();
+      g.st.forEach((v, i) => { cx.fillStyle = GC[v || 'rest']; cx.fillRect(px + i * (cw + gap), by, gap ? cw : cw + 0.6, bh); });
+      cx.restore();
+      // 이번 기간 테두리 (처음 칸 ~ 끝 칸)
+      const ni = g.st.map((v, i) => (v === 'now' ? i : -1)).filter(i => i >= 0);
+      const xi = (i) => px + i * (cw + gap);
+      if (ni.length) { cx.strokeStyle = C.navy; cx.lineWidth = 2.5; R.rr(cx, xi(ni[0]) - 2, by - 3, xi(ni[ni.length - 1]) + cw - xi(ni[0]) + 4, bh + 6, 6); cx.stroke(); }
+      // 처음·끝 숫자 (단어: Day 번호 / 독해·문법: 단위 순번) — 겹치면 생략
+      const ty = by + bh + 26, labs = [];
+      const put = (t, cxp, col, wt) => { R.font(cx, wt, 18); const tw = cx.measureText(t).width; let lx = Math.min(Math.max(cxp - tw / 2, px), px + pw - tw);
+        if (labs.some(o => lx < o.b + 10 && lx + tw > o.a - 10)) return; labs.push({ a: lx, b: lx + tw }); cx.fillStyle = col; cx.fillText(t, lx, ty); };
+      if (ni.length) { put(String(ni[0] + 1), xi(ni[0]) + cw / 2, C.gold, 800); put(String(ni[ni.length - 1] + 1), xi(ni[ni.length - 1]) + cw / 2, C.gold, 800); }
+      put('1', px + cw / 2, C.mute, 600); put(String(n), xi(n - 1) + cw / 2, C.mute, 600);
+      // 설명 줄 (이번 기간 · 누적 · 진행 중 · 남은)
+      const sy = y0 + 172;
+      let sx = px;
+      R.gStat(g).forEach((t, i) => {
+        if (i) { cx.fillStyle = C.line; cx.fillRect(sx + 10, sy - 16, 1.5, 20); sx += 22; }
+        R.font(cx, i ? 500 : 700, 21); cx.fillStyle = i ? C.soft : C.navy;
+        if (!i && g.cnt.now) { cx.fillStyle = GC.now; R.rr(cx, sx, sy - 16, 16, 16, 3); cx.fill(); sx += 24; cx.fillStyle = C.navy; }
+        cx.fillText(t, sx, sy); sx += cx.measureText(t).width;
+      });
+      // 색 안내 (맨 아래 줄)
+      const leg = [['prev', '지난 기간까지'], ['now', '이번 기간']].concat(g.cnt.part ? [['part', '진행 중']] : []).concat([['rest', '남음']]);
+      const ly = y0 + h - 18;
+      let lx = px;
+      R.font(cx, 500, 17);
+      leg.forEach(([k, t]) => {
+        cx.fillStyle = GC[k]; R.rr(cx, lx, ly - 13, 14, 14, 3); cx.fill(); lx += 20;
+        cx.fillStyle = C.mute; cx.fillText(t, lx, ly); lx += cx.measureText(t).width + 22;
+      });
+    },
     footer(R, cx, x, pi, total) {
       const { W, H, MX } = R, C = this.C;
       cx.fillStyle = C.line; cx.fillRect(MX, H - 112, W - MX * 2, 1.5);
       R.font(cx, 600, 21); cx.fillStyle = C.mute;
       if (x.academy) cx.fillText(x.academy, MX, H - 72);
       cx.textAlign = 'right';
-      cx.fillText(total > 1 ? `${pi + 1} / ${total}` : `${x.Y}. ${pad(x.M)}`, W - MX, H - 72);
+      cx.fillText(total > 1 ? `${pi + 1} / ${total}` : x.tag, W - MX, H - 72);
       cx.textAlign = 'left';
     },
   },
@@ -695,9 +1020,9 @@ const Reports = {
     },
   },
 
-  // 리포트 이미지들 (canvas 배열). 입력한 영역이 없으면 빈 배열. week가 있으면 주간 테스트
-  async build(sid, month, week) {
-    const L = await this.layout(sid, month, week);
+  // 리포트 이미지들 (canvas 배열). 입력한 영역이 없으면 빈 배열. P.mode가 'w'면 주간 테스트
+  async build(sid, P) {
+    const L = await this.layout(sid, P);
     if (!L) return [];
     const { x, T, pages } = L, { W, H } = this;
     const total = pages.length;
@@ -708,32 +1033,47 @@ const Reports = {
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
       cx.textBaseline = 'alphabetic';
       if (pi === 0) T.page1(this, cx, x); else T.pageN(this, cx, x);
-      items.forEach(it => { if (it.t === 'head') T.head(this, cx, it); else T.line(this, cx, it); });
+      items.forEach(it => { if (it.t === 'head') T.head(this, cx, it); else if (it.t === 'graph') T.graph(this, cx, it); else T.line(this, cx, it); });
       T.footer(this, cx, x, pi, total);
       return cv;
     });
   },
+  // 오른쪽 위·꼬리 기간 표시: 2026. 11 / 2026. 09–11 / 2026. 12–2027. 02 / 10. 5–11. 20
+  pTag(P) {
+    const a = parseYmd(P.from), b = parseYmd(P.to);
+    if (P.mode === 'm') return `${a.getFullYear()}. ${pad(a.getMonth() + 1)}`;
+    if (P.mode === 'q') return `${a.getFullYear()}. ${pad(a.getMonth() + 1)}–` + (a.getFullYear() === b.getFullYear() ? '' : b.getFullYear() + '. ') + pad(b.getMonth() + 1);
+    return (a.getFullYear() === b.getFullYear() ? '' : a.getFullYear() + '. ') + `${a.getMonth() + 1}. ${a.getDate()}–${b.getMonth() + 1}. ${b.getDate()}`;
+  },
   // 쪽 나누기만 (그리기 전). 입력한 영역이 없으면 null
-  async layout(sid, month, week) {
+  async layout(sid, P) {
+    const week = P.mode === 'w' ? P.week : 0;
     const s = Store.get('students', sid);
-    const r = this.rec(sid, month, week);
-    const wk = week ? this.wkOf(month, week) : null;
-    if (!s || !this.hasText(r) || (week && !wk)) return null;
+    const r = this.rec(sid, P);
+    const wk = week ? this.wkOf(P.month, week) : null;
+    if (!s || !this.hasCont(r) || (week && !wk)) return null;
+    // 그래프 (체크한 영역 중 그릴 교재가 있는 것)
+    const graphs = {};
+    if (!week) RP_GKEYS.forEach(k => { if (this.gOn(r, k)) { const list = this.prog(sid, P, k); if (list.length) graphs[k] = list; } });
+    if (!this.hasText(r) && !Object.keys(graphs).length) return null;
     await this.ready();
     const cfg = this.cfg();
     const T = week ? this.TW : this.TM;
     const logo = await this.loadImg(cfg.logo);
     const { W, H } = this;
-    const [Y, M] = month.split('-').map(Number);
+    const [Y, M] = (P.month || P.from.slice(0, 7)).split('-').map(Number);
     const LOGO_H = week ? 84 : 96, LOGO_W = 360;
     let lw = 0, lh = 0;
     if (logo) { const k = Math.min(LOGO_H / logo.height, LOGO_W / logo.width); lw = logo.width * k; lh = logo.height * k; }
+    const a = parseYmd(P.from), b = parseYmd(P.to);
     const x = {
       s, Y, M, wk, logo, lw, lh,
+      en: RP_EN[P.mode] || '', tag: week ? '' : this.pTag(P),
       academy: cfg.academy.trim(),
-      title: this.fill(week ? cfg.wtitle : cfg.title, s, month, week),
-      sub: this.fill(cfg.sub, s, month, week),
-      period: week ? `${this.dTxt(wk.from, true)}  –  ${this.dTxt(wk.to)}` : `${Y}. ${M}. 1  –  ${M}. ${new Date(Y, M, 0).getDate()}`,
+      title: this.fill(this.tplOf(P, cfg).title, s, P),
+      sub: this.fill(cfg.sub, s, P),
+      period: week ? `${this.dTxt(wk.from, true)}  –  ${this.dTxt(wk.to)}`
+        : `${a.getFullYear()}. ${a.getMonth() + 1}. ${a.getDate()}  –  ${a.getFullYear() === b.getFullYear() ? '' : b.getFullYear() + '. '}${b.getMonth() + 1}. ${b.getDate()}`,
     };
     const labels = week ? cfg.wlabels : cfg.labels;
     const mc = document.createElement('canvas').getContext('2d');
@@ -746,25 +1086,36 @@ const Reports = {
     const contY = T.contY;
     const bodyW = W - this.MX - (this.MX + T.bodyDX);
 
-    // 그릴 줄 목록 → 쪽 나누기
+    // 그릴 줄 목록 → 쪽 나누기 (영역마다: 제목 → 그래프 상자 → 메모 줄)
     const pages = [[]];
     let y = firstY, num = 0;
     const newPage = () => { pages.push([]); y = contY; };
     this.font(mc, 400, T.BODY);
     RP_KEYS.forEach(k => {
       const txt = String(r[k] || '').replace(/​/g, '').replace(/^\s*\n|\s+$/g, '');
-      if (!txt.trim()) return;
+      const gl = graphs[k] || [];
+      if (!txt.trim() && !gl.length) return;
       num++;
-      const lines = this.wrap(mc, txt, bodyW);
-      if (y > (pages.length === 1 ? firstY : contY) && y + T.HEAD_H + T.BODY_LH > T.BOTTOM) newPage();   // 제목만 덩그러니 남지 않게
+      const lines = txt.trim() ? this.wrap(mc, txt, bodyW) : [];
+      const first = gl.length ? T.GRAPH_H : T.BODY_LH;
+      if (y > (pages.length === 1 ? firstY : contY) && y + T.HEAD_H + first > T.BOTTOM) newPage();   // 제목만 덩그러니 남지 않게
       pages[pages.length - 1].push({ t: 'head', y, text: labels[k], num });
       y += T.HEAD_H;
-      lines.forEach(ln => {
-        if (y + T.BODY_LH > T.BOTTOM) {
+      const room = (hh) => {
+        if (y + hh > T.BOTTOM) {
           newPage();
           pages[pages.length - 1].push({ t: 'head', y, text: labels[k] + ' (이어서)', num, cont: true });
           y += T.HEAD_H;
         }
+      };
+      gl.forEach(g => {
+        room(T.GRAPH_H);
+        pages[pages.length - 1].push({ t: 'graph', y, g });
+        y += T.GRAPH_H;
+      });
+      if (gl.length && lines.length) y += 8;
+      lines.forEach(ln => {
+        room(T.BODY_LH);
         pages[pages.length - 1].push({ t: 'line', y, text: ln });
         y += T.BODY_LH;
       });
@@ -775,8 +1126,8 @@ const Reports = {
   },
 
   /* ---------- 저장 · 복사 · 미리보기 ---------- */
-  async getPages(sid, month, week) {
-    const cvs = await this.build(sid, month, week);
+  async getPages(sid, P) {
+    const cvs = await this.build(sid, P);
     if (!cvs.length) toast('입력한 내용이 없습니다');
     return cvs;
   },
@@ -805,16 +1156,16 @@ const Reports = {
     } catch (_) { toast('이 브라우저에서는 이미지 복사가 안 됩니다. JPG 저장을 쓰세요'); return false; }
   },
   // 2장 이상 복사: 누를 때마다 아직 안 한 다음 장 (메인 버튼 · 미리보기가 같은 진행을 씀). 내용이 바뀌면 처음부터
-  cpKey(sid, month, week) { const r = this.rec(sid, month, week) || {}; return this.rid(sid, month, week) + '|' + RP_KEYS.map(k => r[k] || '').join('\u0001'); },
+  cpKey(sid, P) { const r = this.rec(sid, P) || {}; return this.rid(sid, P) + '|' + RP_KEYS.map(k => r[k] || '').join('\u0001') + '|' + RP_GKEYS.map(k => (this.gOn(r, k) ? 1 : 0)).join(''); },
   cpState(key) { return this._cp && this._cp.key === key ? this._cp : null; },
-  cpNext(sid, month, week, n) {
-    const c = this.cpState(this.cpKey(sid, month, week));
+  cpNext(sid, P, n) {
+    const c = this.cpState(this.cpKey(sid, P));
     if (!c || c.full) return 0;
     for (let i = 0; i < n; i++) if (!c.done.has(i)) return i;
     return 0;
   },
-  async copyAt(sid, month, week, cvs, i) {
-    const n = cvs.length, key = this.cpKey(sid, month, week);
+  async copyAt(sid, P, cvs, i) {
+    const n = cvs.length, key = this.cpKey(sid, P);
     let c = this.cpState(key);
     if (!c || c.full) c = { key, done: new Set(), full: false };
     const done = new Set(c.done); done.add(i);
@@ -835,12 +1186,12 @@ const Reports = {
     this.updPvCopy();
     const box = $('#main [data-rp-ed]'), btn = box && $('[data-rp="copy"]', box);
     if (!btn) return;
-    const sid = box.dataset.sid, month = box.dataset.month, week = +box.dataset.week || 0;
+    const sid = box.dataset.sid, P = this.pkParse(box.dataset.pk);
     const tok = ++this._cpTok;
-    const L = await this.layout(sid, month, week);
+    const L = await this.layout(sid, P);
     if (tok !== this._cpTok || !btn.isConnected) return;
     const n = L ? L.pages.length : 0;
-    const c = this.cpState(this.cpKey(sid, month, week));
+    const c = this.cpState(this.cpKey(sid, P));
     const full = !!(c && c.full);
     btn.classList.toggle('full', full);
     if (n < 2) { btn.innerHTML = '<span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span>'; return; }
@@ -853,24 +1204,24 @@ const Reports = {
       $$('[data-pc]', pv).forEach(b => b.classList.toggle('is-done', !!(c && c.done.has(+b.dataset.pc))));
     });
   },
-  async saveJpg(sid, month, week) {
-    const cvs = await this.getPages(sid, month, week);
-    if (cvs.length) await this.downloadAll(cvs, this.fileBase(Store.get('students', sid), month, week));
+  async saveJpg(sid, P) {
+    const cvs = await this.getPages(sid, P);
+    if (cvs.length) await this.downloadAll(cvs, this.fileBase(Store.get('students', sid), P));
   },
-  async copyOne(sid, month, week) {
-    const cvs = await this.getPages(sid, month, week);
+  async copyOne(sid, P) {
+    const cvs = await this.getPages(sid, P);
     if (!cvs.length) return;
     if (cvs.length === 1) { await this.copy(cvs[0]); return; }
-    await this.copyAt(sid, month, week, cvs, this.cpNext(sid, month, week, cvs.length));
+    await this.copyAt(sid, P, cvs, this.cpNext(sid, P, cvs.length));
   },
-  async preview(sid, month, week, given) {
-    const cvs = given || await this.getPages(sid, month, week);
+  async preview(sid, P, given) {
+    const cvs = given || await this.getPages(sid, P);
     if (!cvs.length) return;
     const s = Store.get('students', sid);
-    const base = this.fileBase(s, month, week);
+    const base = this.fileBase(s, P);
     Modal.open({
-      title: `${s.name} ${week ? '주간 테스트' : '리포트'} 미리보기 (${cvs.length}장)`, size: 'xl', autofocus: false,
-      body: `<div class="rp-pv" data-cpkey="${esc(this.cpKey(sid, month, week))}">${cvs.map((cv, i) => `<div class="rp-pv-item">
+      title: `${s.name} ${RP_KIND[P.mode]}${P.mode === 'w' ? '' : ' (' + this.pLabel(P) + ')'} 미리보기 (${cvs.length}장)`, size: 'xl', autofocus: false,
+      body: `<div class="rp-pv" data-cpkey="${esc(this.cpKey(sid, P))}">${cvs.map((cv, i) => `<div class="rp-pv-item">
         <img src="${cv.toDataURL('image/jpeg', 0.85)}" alt="${i + 1}쪽">
         <div class="rp-pv-bar"><span class="muted small">${i + 1} / ${cvs.length}</span><span class="grow"></span>
           <button type="button" class="btn sm" data-pc="${i}">이미지 복사</button><button type="button" class="btn sm" data-pj="${i}">JPG 저장</button></div></div>`).join('')}</div>`,
@@ -878,7 +1229,7 @@ const Reports = {
         this.updPvCopy();
         b.addEventListener('click', (e) => {
           const c = e.target.closest('[data-pc]');
-          if (c) { this.copyAt(sid, month, week, cvs, +c.dataset.pc); return; }
+          if (c) { this.copyAt(sid, P, cvs, +c.dataset.pc); return; }
           const j = e.target.closest('[data-pj]');
           if (j) { const i = +j.dataset.pj; this.download(cvs[i], cvs.length > 1 ? `${base}_${i + 1}` : base).then(() => toast('JPG를 저장했습니다')); }
         });
@@ -974,6 +1325,39 @@ const Reports = {
 .rp-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); vertical-align: middle; }
 .tbl.rp-sum td.yes .rp-dot { background: var(--ok); border-color: var(--ok); }
 .tbl.rp-sum tfoot td { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); background: var(--tint); }
+.tbl.rp-sum th.qc { color: #6E5530; }
+.rp-chip.is-q { border-color: #E2D3B6; background: #FBF8F2; }
+/* Report 기간: 1달 · 3달 · 직접 지정 + 기간 안내 */
+.rp-modes { align-items: stretch; }
+.rp-pinfo { display: flex; flex-direction: column; justify-content: center; gap: 1px; margin-left: 10px; padding-left: 14px; border-left: 2px solid var(--line); line-height: 1.3; }
+.rp-pinfo b { font-size: 15px; color: var(--ink); }
+.rp-pinfo span { font-size: 12px; color: var(--ink-mute); font-variant-numeric: tabular-nums; }
+.rp-pinfo .rp-send { color: #8A6A35; font-weight: 700; }
+.rp-qttl { cursor: default; }
+.rp-cnav { display: inline-flex; align-items: center; gap: 6px; }
+.rp-cnav input { width: 148px; }
+.rp-cnav span { color: var(--ink-mute); }
+/* 영역 제목 + 그래프 체크 / 진척 그래프 */
+.rp-area-h { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.rp-area-h > label:first-child { font-weight: 700; font-size: 14.5px; color: var(--ink); }
+.rp-gchk { font-size: 13px; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.rp-gchk.off { color: var(--ink-mute); cursor: default; }
+.rp-gchk small { font-size: 11.5px; }
+.rp-gbox { display: none; margin-bottom: 6px; }
+.rp-area.g-on .rp-gbox { display: block; }
+.rp-gr { background: #F7F4EE; border: 1px solid #ECE5D8; border-radius: 10px; padding: 10px 14px 9px; margin-bottom: 6px; }
+.rp-gr-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+.rp-gr-h b { font-size: 14px; color: #27303C; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-gr-p { font-size: 18px; font-weight: 800; color: #16263D; font-variant-numeric: tabular-nums; }
+.rp-gr-bar { display: flex; gap: 2px; height: 16px; border-radius: 4px; overflow: hidden; }
+.rp-gr-bar.dense { gap: 0; }
+.rp-gr-bar i { flex: 1; min-width: 0; }
+.rp-gr-bar i.prev { background: #9AA8BB; }
+.rp-gr-bar i.now { background: #B08A4E; }
+.rp-gr-bar i.part { background: #E7D5B1; }
+.rp-gr-bar i.rest { background: #E4DED2; }
+.rp-gr-s { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 12.5px; color: var(--ink-soft); }
+.rp-gr-s .nw { font-weight: 700; color: #8A6A35; }
 `;
   document.head.appendChild(st);
 })();
