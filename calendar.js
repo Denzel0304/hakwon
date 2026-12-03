@@ -435,8 +435,212 @@ const BigCal = {
   },
 };
 
+/* ---------- 날짜 요약: 다가오는 일정 카드 (목록 / 타임라인) ---------- */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+.up-card h2 { display: flex; align-items: center; gap: 0; }
+.up-tg { margin-left: auto; display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; letter-spacing: 0; }
+.up-tg button { border: 0; background: var(--surface); padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
+.up-tg button + button { border-left: 1px solid var(--line-strong); }
+.up-tg button.on { background: var(--accent); color: #fff; }
+.up-card .up-tl, .up-card.v-tl .up-list { display: none; }
+.up-card.v-tl .up-tl { display: block; }
+.up-sec { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); margin: 12px 0 2px; padding: 0 4px; }
+.up-sec:first-child { margin-top: 0; }
+.up-sec span { font-weight: 500; color: var(--ink-mute); margin-left: 4px; }
+.up-list .list-item.up-now { box-shadow: inset 3px 0 0 var(--danger); padding-left: 10px; }
+.up-kid { display: flex; align-items: center; gap: 2px; margin-top: 5px; font-size: 13px; color: var(--ink-soft); }
+.up-kid .badge { font-size: 11px; }
+.up-kid:hover span { text-decoration: underline; text-underline-offset: 2px; }
+.up-rep { font-size: 12px; color: var(--ink-mute); }
+.up-tl { min-width: 0; overflow: hidden; }
+.up-grid { display: grid; grid-template-columns: 74px repeat(var(--n), minmax(0, 1fr)); width: 100%; min-width: 0; }
+.up-hd { min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; line-height: 1.15; padding: 3px 0 5px; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
+.up-hd b { display: block; font-size: 12px; font-weight: 700; color: var(--ink); }
+.up-hd small { display: block; font-size: 10.5px; }
+.up-hd.sun b, .up-hd.sun small { color: var(--danger); }
+.up-hd.sat b, .up-hd.sat small { color: var(--sat); }
+.up-hd.cur { border-radius: 6px 6px 0 0; }
+.up-lb { min-width: 0; display: flex; align-items: center; height: calc(var(--nl, 1) * 12px + 18px); padding-right: 6px; font-size: 12.5px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px dashed var(--line); }
+.up-lb.up-hd { height: auto; border-bottom: 1px solid var(--line); }
+.up-c { position: relative; min-width: 0; overflow: hidden; height: calc(var(--nl, 1) * 12px + 18px); border-bottom: 1px dashed var(--line); background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); }
+.up-hd { border-left: 1px solid transparent; }
+.up-hd.wk { border-left-color: var(--line-strong); }
+.up-c.wk { background-image: linear-gradient(to right, var(--line-strong) 1px, transparent 1px); }
+.up-hd.hol, .up-c.hol { background-color: var(--danger-soft); }
+.up-hd.cur, .up-c.cur { background-color: var(--accent-soft); }
+.up-bar { position: absolute; display: block; left: 0; right: 0; top: calc(9px + var(--ln, 0) * 12px); height: 10px; cursor: pointer; }
+.up-bar.s { left: 2px; border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+.up-bar.e { right: 2px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+.up-dots { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 1px; pointer-events: none; z-index: 1; }
+.up-dot { display: block; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--surface); cursor: pointer; pointer-events: auto; }
+.up-dot.t-weekend { width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); }
+.up-bar:hover, .up-dot:hover { filter: brightness(.85); }
+.up-bar.t-exam, .up-dot.t-exam { background: var(--danger); }
+.up-bar.t-weekend, .up-dot.t-weekend { background: var(--warn); }
+.up-bar.t-pre, .up-dot.t-pre { background: var(--ok); }
+.up-bar.t-etc, .up-dot.t-etc { background: var(--early); }
+.up-empty { grid-column: 1 / -1; padding: 14px 0; text-align: center; color: var(--ink-mute); font-size: 13px; }
+.up-lg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11.5px; color: var(--ink-mute); }
+.up-lg > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.up-lg .up-bar { position: static; width: 14px; height: 8px; cursor: default; }
+.up-lg .up-dot { width: 9px; height: 9px; cursor: default; }
+.up-lg .up-dot.t-weekend { width: 8px; height: 8px; }
+.up-lg .up-lg-cur { background: var(--accent-soft); color: var(--accent-ink); padding: 0 6px; border-radius: 4px; }
+`;
+  document.head.appendChild(st);
+})();
+
 /* ---------- 날짜 요약 (오늘 / 달력에서 고른 날짜) ---------- */
 const DayPage = {
+  /* ---------- 다가오는 일정 카드 (2주) — 목록 / 타임라인 ----------
+     · 진행 중: 보고 있는 날짜에 걸친 시험 (예전 '시험 일정' 카드를 합침)
+     · 합치기: 같은 학교 · 학년(시험 학년 안)의 영어 시험(시험 기간 안) · 직전 보강(시작 7일 전 ~ 끝날)은 그 시험 줄 아래 작은 줄로
+     · 목록: 진행 중 / 이번 주 / 다음 주 / 다다음 주로 나눔 · D-3 이내 빨강, D-7 이내 주황 · 같은 기타 일정이 반복되면 '○와 같은 일정'
+     · 타임라인: 대상(학교·학년 / 반)마다 한 줄, 2주를 하루 한 칸으로 — 시험·기간 일정은 막대, 하루 일정은 점. 카드 너비 안에서만 그림 */
+  upView: (() => { try { return localStorage.getItem('mg77_upview') === 'tl' ? 'tl' : 'list'; } catch (e) { return 'list'; } })(),
+  setUpView(v, card) {
+    this.upView = v === 'tl' ? 'tl' : 'list';
+    try { localStorage.setItem('mg77_upview', this.upView); } catch (e) {}
+    if (!card) return;
+    card.classList.toggle('v-tl', this.upView === 'tl');
+    $$('[data-upv]', card).forEach(b => b.classList.toggle('on', b.dataset.upv === this.upView));
+  },
+  // ongoing: 보고 있는 날짜에 걸친 시험 → { end14, ongoing, rows(합쳐지지 않은 다가오는 일정), kids{시험id:[합친 일정]} }
+  upData(date, ongoing) {
+    const end14 = addDaysStr(date, 14);
+    const byDate = (a, b) => ko(a.date, b.date) || ko(a.start, b.start);
+    const all = Store.all('events').filter(ev => isYmd(ev.date));
+    const ups = all.filter(ev => ev.date > date && ev.date <= end14);
+    ongoing = ongoing.slice().sort(byDate);
+    const exams = ongoing.concat(ups.filter(ev => evType(ev) === 'exam').sort(byDate));
+    const under = (ch, ex) => {                       // 같은 학교 + 일정의 학년이 모두 시험 학년 안
+      if (!ex.school || ch.school !== ex.school || ch.classId) return false;
+      const eg = evGrades(ex), cg = evGrades(ch);
+      return cg.length > 0 && cg.every(g => eg.includes(g));
+    };
+    const kids = {}, used = new Set();
+    exams.forEach(ex => {
+      const s = ex.date, e = evEnd(ex), ps = addDaysStr(s, -7);
+      kids[ex.id] = all.filter(ch => !used.has(ch.id) && ch.date > date && under(ch, ex)
+        && ((evType(ch) === 'weekend' && ch.date >= s && ch.date <= e) || (evType(ch) === 'pre' && ch.date >= ps && ch.date <= e))).sort(byDate);
+      kids[ex.id].forEach(ch => used.add(ch.id));
+    });
+    return { end14, ongoing, rows: ups.filter(ev => !used.has(ev.id)).sort(byDate), kids };
+  },
+  upHtml(date, isToday, ongoing) {
+    const d = this.upData(date, ongoing);
+    if (!d.ongoing.length && !d.rows.length) return '';
+    const v = this.upView;
+    return `<div class="panel up-card${v === 'tl' ? ' v-tl' : ''}" style="--o:1"><h2>다가오는 일정 <span class="sub">2주</span>
+      <span class="up-tg" role="group" aria-label="보기 방식"><button type="button" data-upv="list" class="${v === 'list' ? 'on' : ''}">목록</button><button type="button" data-upv="tl" class="${v === 'tl' ? 'on' : ''}">타임라인</button></span></h2>
+      <div class="up-list">${this.upListHtml(date, isToday, d)}</div><div class="up-tl">${this.upTlHtml(date, d)}</div></div>`;
+  },
+  upListHtml(date, isToday, d) {
+    const days = (a, b) => Math.round((parseYmd(a) - parseYmd(b)) / 864e5);
+    // 남은 날: D-3 이내 빨강 · D-7 이내 주황 · 그 뒤 회색 / 진행 중: 첫날 · 마지막 날 · 내일 끝 · 진행 중
+    const dBadge = (ev) => {
+      const n = days(ev.date, date);
+      if (n > 0) return ` <span class="badge ${n <= 3 ? 'red' : n <= 7 ? 'orange' : 'gray'}">D-${n}</span>`;
+      if (!isRange(ev)) return ` <span class="badge orange">${isToday ? '오늘' : '당일'}</span>`;
+      const left = days(evEnd(ev), date);
+      const t = n === 0 ? '첫날' : left === 0 ? '마지막 날' : left === 1 ? (isToday ? '내일 끝' : '다음 날 끝') : '진행 중';
+      return ` <span class="badge orange">${t}</span>`;
+    };
+    // 시험 줄 아래 작은 줄: [영어] 12/10(목) · 마지막 날 · 고2 / [직보] 12/5(토) 14:00~16:00
+    const kidHtml = (ch, ex) => {
+      const eg = evGrades(ex), cg = evGrades(ch);
+      const bits = [fmtMD(ch.date)];
+      if (eventTime(ch)) bits[0] += ' ' + eventTime(ch);
+      if (evType(ch) === 'weekend' && isRange(ex)) bits.push(ch.date === ex.date ? '첫날' : ch.date === evEnd(ex) ? '마지막 날' : (days(ch.date, ex.date) + 1) + '일째');
+      if (cg.length < eg.length) bits.push(gradesLabel(cg, true));
+      return `<div class="up-kid" data-ev="${ch.id}" title="눌러서 이 일정 고치기">${evTagHtml(ch)}<span>${esc(bits.join(' · '))}</span></div>`;
+    };
+    // 같은 기타 일정 (대상·제목·시간이 같음)이 앞에 있으면 표시
+    const repKey = (ev) => [ev.classId || '', ev.school || '', evGrades(ev).join(','), ev.title || '', ev.start || '', ev.end || ''].join('|');
+    const seen = {};
+    const row = (ev, now) => {
+      let rep = '';
+      if (evType(ev) === 'etc') { const k = repKey(ev); if (seen[k]) rep = ` <span class="up-rep">· ${fmtMD(seen[k])}와 같은 일정</span>`; else seen[k] = ev.date; }
+      const ks = d.kids[ev.id] || [];
+      return `<div class="list-item click${now ? ' up-now' : ''}" data-ev="${ev.id}"><span class="when">${isRange(ev) ? esc(eventRangeLabel(ev)) : `${fmtMD(ev.date)} ${esc(ev.start || '')}`}</span>
+        <div class="what">${evTagHtml(ev)}<b>${esc(evText(ev))}</b>${dBadge(ev)}${isRange(ev) && ev.start ? ` <span class="small muted">${esc(eventTime(ev))}</span>` : ''}${rep}
+        ${now && ev.memo ? `<div class="pre small soft">${esc(ev.memo)}</div>` : ''}${ks.map(ch => kidHtml(ch, ev)).join('')}</div></div>`;
+    };
+    let h = '';
+    if (d.ongoing.length) h += `<div class="up-sec">진행 중</div><div class="list">${d.ongoing.map(ev => row(ev, true)).join('')}</div>`;
+    const mon0 = mondayOf(parseYmd(date)), WK = ['이번 주', '다음 주', '다다음 주'];
+    let cur = -1;
+    d.rows.forEach(ev => {
+      const w = Math.round((mondayOf(parseYmd(ev.date)) - mon0) / (7 * 864e5));
+      if (w !== cur) {
+        if (cur !== -1) h += '</div>';
+        cur = w;
+        const m = addDays(mon0, w * 7);
+        h += `<div class="up-sec">${WK[w] || w + '주 뒤'} <span>${fmtMD(ymd(m))} ~ ${fmtMD(ymd(addDays(m, 6)))}</span></div><div class="list">`;
+      }
+      h += row(ev, false);
+    });
+    if (cur !== -1) h += '</div>';
+    return h;
+  },
+  upTlHtml(date, d) {
+    const N = 15, cols = Array.from({ length: N }, (_, i) => addDaysStr(date, i));
+    const idxOf = (s) => Math.round((parseYmd(s) - parseYmd(date)) / 864e5);
+    const tip = (ev) => [eventShort(ev), eventRangeLabel(ev), eventTime(ev)].filter(Boolean).join(' · ');
+    // 줄: 대상(학교·학년 / 반)마다 — 공휴일은 줄 대신 날짜 칸 색으로
+    const lines = new Map();
+    const lineOf = (ev) => {
+      const k = eventTarget(ev) || EVENT_TYPES[evType(ev)].label;
+      if (!lines.has(k)) lines.set(k, { name: k, bars: [], dots: [] });
+      return lines.get(k);
+    };
+    const put = (ev, ln) => {
+      const a = Math.max(0, idxOf(ev.date)), b = Math.min(N - 1, idxOf(evEnd(ev)));
+      if (b < a || a > N - 1) return;
+      if (evType(ev) === 'exam' || isRange(ev)) ln.bars.push({ ev, a, b, cut: [idxOf(ev.date) < 0, idxOf(evEnd(ev)) > N - 1] });
+      else ln.dots.push({ ev, i: a });
+    };
+    d.ongoing.concat(d.rows).forEach(ev => {
+      if (evType(ev) === 'holiday') return;
+      const ln = lineOf(ev);
+      put(ev, ln);
+      (d.kids[ev.id] || []).forEach(ch => put(ch, ln));
+    });
+    const hol = cols.map(c => Holidays.name(c) || '');
+    const mon = (c) => dowOf(c) === 1;
+    let h = '<div class="up-grid" style="--n:' + N + '"><div class="up-lb up-hd"></div>';
+    cols.forEach((c, i) => {
+      const dw = dowOf(c), dd = +c.slice(8, 10);
+      h += `<div class="up-hd${i === 0 ? ' cur' : ''}${dw === 0 || hol[i] ? ' sun' : dw === 6 ? ' sat' : ''}${mon(c) && i ? ' wk' : ''}${hol[i] ? ' hol' : ''}" title="${esc(fmtMD(c) + (hol[i] ? ' ' + hol[i] : ''))}"><b>${i === 0 || dd === 1 ? (+c.slice(5, 7)) + '/' + dd : dd}</b><small>${DOW[dw]}</small></div>`;
+    });
+    if (!lines.size) h += `<div class="up-empty">2주 안에 표시할 일정이 없습니다.</div>`;
+    lines.forEach(ln => {
+      // 막대가 겹치면 아래 칸(lane)으로
+      const lanes = [];
+      ln.bars.sort((x, y) => x.a - y.a || y.b - x.b).forEach(x => {
+        let k = lanes.findIndex(e => e < x.a);
+        if (k < 0) { k = lanes.length; lanes.push(-1); }
+        lanes[k] = x.b; x.lane = k;
+      });
+      const nl = Math.max(1, lanes.length);
+      h += `<div class="up-lb" title="${esc(ln.name)}" style="--nl:${nl}">${esc(ln.name)}</div>`;
+      cols.forEach((c, i) => {
+        let inner = '';
+        ln.bars.forEach(x => {
+          if (i < x.a || i > x.b) return;
+          const s = i === x.a && !x.cut[0], e = i === x.b && !x.cut[1];
+          inner += `<i class="up-bar t-${evType(x.ev)}${s ? ' s' : ''}${e ? ' e' : ''}" style="--ln:${x.lane}" data-ev="${x.ev.id}" title="${esc(tip(x.ev))}"></i>`;
+        });
+        const ds = ln.dots.filter(x => x.i === i);
+        if (ds.length) inner += `<span class="up-dots">${ds.map(x => `<i class="up-dot t-${evType(x.ev)}" data-ev="${x.ev.id}" title="${esc(tip(x.ev))}"></i>`).join('')}</span>`;
+        h += `<div class="up-c${i === 0 ? ' cur' : ''}${mon(c) && i ? ' wk' : ''}${hol[i] ? ' hol' : ''}" style="--nl:${nl}">${inner}</div>`;
+      });
+    });
+    h += '</div><div class="up-lg"><span><i class="up-bar t-exam s e"></i>시험</span><span><i class="up-dot t-weekend"></i>영어</span><span><i class="up-dot t-pre"></i>직보</span><span><i class="up-dot t-etc"></i>기타</span><span class="up-lg-cur">보고 있는 날</span></div>';
+    return h;
+  },
   render(main, p) {
     const today = todayStr();
     const date = isYmd(p.date) ? p.date : App.selDate;
@@ -449,20 +653,10 @@ const DayPage = {
     const tdList = TodoX.listHtml(date);
     const tdLate = isToday ? TodoX.lateHtml(today) : { n: 0, html: '' };
     const pending = isToday ? Promo.pendingStudents() : [];
-    const end14 = addDaysStr(date, 14);
-    const upcoming = Store.all('events').filter(ev => isYmd(ev.date) && ev.date > date && ev.date <= end14)
-      .sort((a, b) => ko(a.date, b.date) || ko(a.start, b.start));
-    // 일정 첫날까지 남은 날 (보고 있는 날짜 기준): N일 전 / 오늘(다른 날짜면 당일) / 진행 중 (이미 끝난 일정은 표시 안 함)
-    const dLeft = (ev) => {
-      const n = Math.round((parseYmd(ev.date) - parseYmd(date)) / 864e5);
-      if (n > 0) return ` <span class="badge gray">${n}일 전</span>`;
-      if (n === 0) return ` <span class="badge orange">${isToday ? '오늘' : '당일'}</span>`;
-      return evEnd(ev) >= date ? ' <span class="badge orange">진행 중</span>' : '';
-    };
     // 종류 배지 + 글자: 공용 함수 evTagHtml · evText (큰 달력과 같은 표기)
     const evTag = (ev) => evTagHtml(ev);
-    const evRow = (ev, dl) => `<div class="list-item click" data-ev="${ev.id}"><span class="when">${isRange(ev) ? esc(eventRangeLabel(ev)) : (esc(eventTime(ev)) || '시간 없음')}</span>
-      <div class="what">${evTag(ev)}<b>${esc(evText(ev))}</b>${dl === true ? dLeft(ev) : ''}${isRange(ev) && ev.start ? ` <span class="small muted">${esc(eventTime(ev))}</span>` : ''}${ev.memo ? `<div class="pre small soft">${esc(ev.memo)}</div>` : ''}</div></div>`;
+    const evRow = (ev) => `<div class="list-item click" data-ev="${ev.id}"><span class="when">${isRange(ev) ? esc(eventRangeLabel(ev)) : (esc(eventTime(ev)) || '시간 없음')}</span>
+      <div class="what">${evTag(ev)}<b>${esc(evText(ev))}</b>${isRange(ev) && ev.start ? ` <span class="small muted">${esc(eventTime(ev))}</span>` : ''}${ev.memo ? `<div class="pre small soft">${esc(ev.memo)}</div>` : ''}</div></div>`;
 
     let h = `<div class="page-head"><h1 class="dnav-h1">${isToday ? '오늘' : '날짜'}</h1>
       ${NavBar.day(date)}
@@ -473,12 +667,10 @@ const DayPage = {
     // 수업·할일은 항상 맨 위에 고정, 일정 카드들은 수업 아래에 붙는다.
     // 두 열은 따로 쌓여서, 한쪽 카드가 길어도 다른 쪽에 빈 공간이 생기지 않는다.
     // 화면이 좁아 한 열이 되면 --o 순서(다가오는 일정 → 시험 일정 → 일정 → 수업 → 할일 → 밀린 할일)로 보인다.
-    // 다가오는 일정 · 시험 일정 · 일정은 있을 때만 표시
+    // 다가오는 일정 · 일정은 있을 때만 표시 (그날 진행 중인 시험은 다가오는 일정 카드의 '진행 중' 칸으로 들어감)
     const tops = [];
-    if (o.exam.length) tops.push(`<div class="panel" style="--o:2"><h2>시험 일정</h2><div class="list">${o.exam.map(ev => evRow(ev, true)).join('')}</div></div>`);
-    if (evs.length) tops.push(`<div class="panel" style="--o:3"><h2>일정</h2><div class="list">${evs.map(evRow).join('')}</div></div>`);
-    const upHtml = !upcoming.length ? '' : `<div class="panel" style="--o:1"><h2>다가오는 일정 <span class="sub">2주</span></h2><div class="list">${upcoming.map(ev => `<div class="list-item click" data-ev="${ev.id}"><span class="when">${isRange(ev) ? esc(eventRangeLabel(ev)) : `${fmtMD(ev.date)} ${esc(ev.start || '')}`}</span>
-        <div class="what">${evTag(ev)}<b>${esc(evText(ev))}</b>${dLeft(ev)}${isRange(ev) && ev.start ? ` <span class="small muted">${esc(eventTime(ev))}</span>` : ''}</div></div>`).join('')}</div></div>`;
+    if (evs.length) tops.push(`<div class="panel" style="--o:3"><h2>일정</h2><div class="list">${evs.map(ev => evRow(ev)).join('')}</div></div>`);
+    const upHtml = this.upHtml(date, isToday, o.exam);
 
     const unwritten = classes.filter(c => !Lessons.isSaved(c.id, date) && !Lessons.isSkipped(c.id, date));
     const hol = Holidays.name(date);           // 공휴일: 수업 목록을 흐리게 + 안내 (일지는 눌러서 쓸 수 있음)
@@ -529,6 +721,9 @@ const DayPage = {
     try { if (typeof TvBox !== 'undefined') TvBox.mount(main); } catch (e) {}
     main.onclick = (e) => {
       if (e.target.closest('[data-dpick]')) { DatePicker.open(date, '날짜 이동').then(d => { if (d && d !== date) App.pickDate(d); }); return; }
+      // 다가오는 일정: 목록 ↔ 타임라인 (다시 그리지 않고 그 카드 안에서만 바꿈 · 이 기기에 기억)
+      const uv = e.target.closest('[data-upv]');
+      if (uv) { this.setUpView(uv.dataset.upv, uv.closest('.up-card')); return; }
       const a = e.target.closest('[data-a]');
       if (a) {
         const act = a.dataset.a;
