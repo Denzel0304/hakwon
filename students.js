@@ -1336,6 +1336,89 @@ const Students = {
     return add + chg;
   },
 
+  /* ---------- 생일 할일 ----------
+     재원생 생일(월·일): 생일 당일에 오면 그 날, 아니면 생일 전 가장 가까운 등원일에
+     "홍길동 생일 (12/7 일)" / 당일이면 "홍길동 오늘 생일" (중요도 높음 · 그 날 가장 빠른 수업 시각)
+     · 등원일: 공휴일(달력의 빨간 날) · 휴강(일지 건너뛰기) · 결석 · 결석 예정 · 선보강인 날은 빼고, 보강으로 오는 날은 넣음
+     · 생일 60일 전부터 만들어 둠 · 오늘보다 앞 날짜로는 만들지 않음 · 2월 29일생은 평년에 2월 28일
+     · 할일 id TDB_학생ID_연도 · 기록 meta BD_학생ID_연도 { kind:'bday_todo', studentId, bday, year, date, time }
+     · 결석 예정·휴강·공휴일이 생기는 등 등원일이 바뀌면 아직 안 한 할일을 새 날로 옮김 (직접 날짜를 바꾼 할일은 그대로)
+     · 생일을 고치거나 지움 · 퇴원·휴원 · 완전 삭제 → 아직 안 한 할일 삭제 · 직접 지운 할일은 다시 만들지 않음 */
+  BDAY_AHEAD: 60,
+  bdayDate(bday, y) {
+    const [m, d0] = bday.split('-').map(Number);
+    const d = m === 2 && d0 === 29 && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 28 : d0;
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  },
+  bdayText(s, bd, date) {
+    if (date === bd) return `${s.name} 오늘 생일`;
+    const t = parseYmd(bd);
+    return `${s.name} 생일 (${t.getMonth() + 1}/${t.getDate()} ${DOW[t.getDay()]})`;
+  },
+  // 생일(bd)부터 거꾸로 가장 가까운 등원일 { date, time } (오늘보다 앞으로는 가지 않음 · 없으면 null) · mv: Makeups.mkVisits()
+  bdayDay(sid, bd, hol, today, mv) {
+    const mm = (mv && mv[sid]) || {};
+    for (let i = 0; i <= 366; i++) {
+      const d = addDaysStr(bd, -i);
+      if (d < today) break;
+      if (Holidays.has(d, hol)) continue;
+      const come = Makeups.comeOn(sid, d, today).filter(c => !Lessons.isSkipped(c.id, d));
+      const mt = mm[d] || [];
+      if (!come.length && !mt.length) continue;
+      const dw = dowOf(d);
+      return { date: d, time: come.map(c => Classes.stuTimeOn(c, sid, dw).start || '').concat(mt).filter(Boolean).sort()[0] || '' };   // 금요일 개인 시간 반영
+    }
+    return null;
+  },
+  bdaySync(mv) {
+    if (!Store.firstPullDone || !Auth.key() || typeof Makeups === 'undefined') return 0;
+    const today = todayStr(), iso = new Date().toISOString(), hol = Holidays.map(), y0 = +today.slice(0, 4);
+    const lim = addDaysStr(today, this.BDAY_AHEAD);
+    if (!mv) mv = Makeups.mkVisits(Makeups.collect());
+    let add = 0, chg = 0;
+    // 더 맞지 않는 기록 (생일 바뀜·지움, 재원생 아님, 완전 삭제): 아직 안 한 할일만 삭제 (완료한 것·지난 것은 남김)
+    Store.where('meta', m => m.kind === 'bday_todo').forEach(m => {
+      const s = Store.get('students', m.studentId);
+      if (s && s.status === 'active' && s.birthday === m.bday) return;
+      const t = Store.get('todos', 'TDB_' + m.id.slice(3));
+      if (t && !t.done && t.date >= today) { Store.del('todos', t.id); chg++; }
+      Store.del('meta', m.id);
+    });
+    Store.all('students').forEach(s => {
+      if (s.status !== 'active' || !/^\d{2}-\d{2}$/.test(s.birthday || '')) return;
+      [y0, y0 + 1].forEach(y => {
+        const bd = this.bdayDate(s.birthday, y), k = s.id + '_' + y, mid = 'BD_' + k, tid = 'TDB_' + k;
+        const meta = Store.get('meta', mid);
+        if (!meta) {
+          if (bd < today || bd > lim) return;
+          const r = this.bdayDay(s.id, bd, hol, today, mv);
+          if (!r) return;
+          Store.put('meta', { id: mid, kind: 'bday_todo', studentId: s.id, bday: s.birthday, year: y, date: r.date, time: r.time, createdAt: iso });
+          if (!Store.get('todos', tid)) {
+            Store.put('todos', Object.assign({ id: tid, lessonId: '', classId: '', date: r.date, text: this.bdayText(s, bd, r.date), done: false, createdAt: iso,
+              order: TodoX.maxOrder(r.date) + 1, doneAt: '', remindDone: false, bdayKey: k }, TodoX.detailVals({ importance: 3, time: r.time })));
+            add++;
+          }
+          return;
+        }
+        // 아직 안 한 할일 → 등원일이 바뀌었으면 옮김 (직접 지움·완료·지난 날·직접 날짜를 바꾼 할일은 그대로)
+        const t = Store.get('todos', tid);
+        if (!t || t.done || t.date < today || t.date !== meta.date) return;
+        const r = this.bdayDay(s.id, bd, hol, today, mv);
+        if (!r) return;                                               // 오늘 ~ 생일 사이에 오는 날이 없어짐 → 그대로 둠
+        const nt = (t.time || '') === (meta.time || '') ? r.time : (t.time || '');   // 직접 시각을 바꾸지 않았으면 시각도 맞춤
+        const text = this.bdayText(s, bd, r.date);
+        if (r.date !== t.date || nt !== (t.time || '') || text !== t.text) {
+          Store.put('todos', Object.assign({}, t, { date: r.date, text, remindDone: false }, r.date !== t.date ? { order: TodoX.maxOrder(r.date) + 1 } : {}, TodoX.detailVals(Object.assign({}, t, { time: nt }))));
+          Store.put('meta', Object.assign({}, meta, { date: r.date, time: nt }));
+          chg++;
+        }
+      });
+    });
+    if (add) toast(`생일 할일 ${add}개를 추가했습니다`);
+    return add + chg;
+  },
+
   hardDelete(sid) {
     Store.delWhere('enrollments', e => e.studentId === sid);
     Store.delWhere('student_log', e => e.studentId === sid);

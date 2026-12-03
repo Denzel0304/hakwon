@@ -3051,6 +3051,7 @@ const Makeups = {
       (groups[k] = groups[k] || { s: o.s, date: o.l.date, st: [] }).st.push(o.status);
     });
     let add = 0, chg = gone + ps.done + ps.undone + ps.del + this.mkSync() + this.hwSync(this.collect()) + (typeof Students.firstSync === 'function' ? Students.firstSync() : 0)
+      + (typeof Students.bdaySync === 'function' ? Students.bdaySync(mv) : 0)   // 생일 할일 (students.js)
       + (typeof NewStu !== 'undefined' ? NewStu.sync() : 0);   // 보강 예정 할일 · 첫 등원 할일 · 신규생 할일(sms.js)
     Object.keys(groups).forEach(k => {
       const g = groups[k], mid = 'RT_' + k, t = Store.get('todos', 'TDR_' + k);
@@ -3285,6 +3286,8 @@ const Makeups = {
   Store[fn] = function (t, ...a) {
     const r = f0.call(this, t, ...a);
     if (t === 'lessons' || t === 'makeups' || t === 'students' || t === 'enrollments' || t === 'classes') Makeups.retSoon();
+    // 공휴일(달력 일정) · 휴강(일지 건너뛰기 SK_)이 바뀌면 → 등원일이 달라지므로 첫 등원 · 생일 할일 다시 맞춤
+    else if (t === 'events' || (t === 'meta' && /^SK_/.test(String(fn === 'put' ? (a[0] && a[0].id) : a[0])))) Makeups.retSoon();
     // 보강 할일(TDM_) · 첫 등원 할일(TDR_) · 숙제 안내 할일을 체크하거나 지움 → 보강 상태에 반영
     else if (t === 'todos' && (/^TD[MRH]_/.test(String(fn === 'put' ? (a[0] && a[0].id) : a[0])) || (fn === 'put' && a[0] && a[0].absKey))) Makeups.retSoon();   // + 숙제 안내 할일(TDH_ · 결석 예정 할일)
     return r;
