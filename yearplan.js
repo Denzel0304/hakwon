@@ -6,7 +6,8 @@
 
    플랜 meta: { id:'YP_…', kind:'yplan', text, cat(분류 이름, '' = 없음), month(1~12),
                 mode:'day'|'week'|'part', day(1~31), week(1~4, 5 = 마지막), part:'early'|'mid'|'late',
-                days(기간 일수, 1 = 하루), importance, memo, time, remind, checklist,   ← 만들어질 할일의 상세
+                days(기간 일수, 1 = 하루), note(플랜 메모 — 할일에는 들어가지 않음),
+                importance, memo, time, remind, checklist,   ← 만들어질 할일의 상세 ('할일 상세' 창에서 입력)
                 off(사용 안 함), skip:[건너뛸 연도…], createdAt, updatedAt }
      · 시기: 날짜 = 그 달 N일(없는 날이면 그 달 마지막 날)
              N째 주 = 그 달 N번째 월요일 (마지막 = 그 달 마지막 월요일)
@@ -174,6 +175,8 @@ const YearPlan = {
     const v = Object.assign({ text: '', cat: '', month: preset.month || new Date().getMonth() + 1, mode: preset.mode || 'week', day: 1,
       week: preset.week || 1, part: 'early', days: 1, off: false, skip: [] }, p0 || {});
     let det = TodoX.detailVals(v);
+    // 플랜 메모(note)는 할일 메모(memo)와 별개 — 잠시 메모 칸이 할일 메모와 같았던 때 저장한 플랜은 그 메모를 플랜 메모 칸에 보여 준다 (할일 메모는 그대로)
+    const note = typeof v.note === 'string' ? v.note : (v.memo || '');
     const cats = this.catList();
     if (v.cat && !cats.includes(v.cat)) cats.push(v.cat);
     const sel = (a, b) => (String(a) === String(b) ? 'selected' : '');
@@ -192,7 +195,7 @@ const YearPlan = {
           <span data-m="week"><select name="week">${this.WEEKS.map((w, i) => `<option value="${i + 1}" ${sel(i + 1, v.week)}>${w} 주</option>`).join('')}</select> 월요일</span>
           <span data-m="part"><select name="part">${Object.keys(this.PARTS).map(k => `<option value="${k}" ${sel(k, v.part)}>${this.PARTS[k][0]} (${this.PARTS[k][1]}일)</option>`).join('')}</select></span>
           <span data-m="day"><input type="number" name="day" min="1" max="31" value="${+v.day || 1}" style="width:64px"> 일</span></div></div>
-        <div class="yp-f"><label>메모</label><textarea name="memo" rows="5" placeholder="준비할 것, 참고 사항 (만들어지는 할일의 메모로도 들어갑니다)">${esc(det.memo || '')}</textarea></div>
+        <div class="yp-f"><label>메모</label><textarea name="note" rows="5" placeholder="이 플랜에 대한 메모 (할일 메모와는 따로 저장됩니다)">${esc(note)}</textarea></div>
       </div>
       <div class="yp-ed-side">
         <div class="yp-sec"><div class="yp-st">날짜</div><div class="yp-pv" data-yppv></div></div>
@@ -230,19 +233,16 @@ const YearPlan = {
     Modal.open({
       title: p0 ? '연간 플랜 수정' : '연간 플랜 추가', size: 'lg', body,
       onMount: (b) => {
-        enhanceTextarea($('[name=memo]', b), { autoGrow: true });   // 할일 메모와 같은 기능: 자동 번호(1. ) · 글머리(* ) · 링크 표시 (util.js)
+        enhanceTextarea($('[name=note]', b), { autoGrow: true });   // 할일 메모와 같은 기능: 자동 번호(1. ) · 글머리(* ) · 링크 표시 (util.js)
         draw(b);
-        b.addEventListener('input', (e) => {
-          if (e.target.matches('[name=memo]')) det.memo = e.target.value;   // 메모 = 할일 상세의 메모 (같은 값)
-          draw(b);
-        });
+        b.addEventListener('input', () => draw(b));
         b.addEventListener('change', (e) => {
           draw(b);
           if (e.target.matches('[name=cat]') && e.target.value === '__new') setTimeout(() => $('[name=catNew]', b).focus(), 0);
         });
         $('[data-ypdet]', b).addEventListener('click', async () => {
           const r = read(b), d = Object.assign({ text: r.text, date: this.dateOf(r, cy) }, det);
-          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); const ta = $('[name=memo]', b); ta.value = det.memo || ''; ta.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); draw(b); }
         });
         if (!p0) setTimeout(() => $('[name=text]', b).focus(), 30);
       },
@@ -263,10 +263,9 @@ const YearPlan = {
             if (!cat) { toast('새 분류 이름을 입력하세요'); return false; }
             this.addCat(cat);
           }
-          det = TodoX.detailVals(Object.assign({}, det, { memo: $('[name=memo]', b).value }));
           det.checklist = (det.checklist || []).map(x => ({ t: x.t, d: false }));
           const now = new Date().toISOString();
-          const rec = Object.assign({}, p0 || { id: uid('YP'), kind: 'yplan', createdAt: now }, r, { cat }, det, { updatedAt: now });
+          const rec = Object.assign({}, p0 || { id: uid('YP'), kind: 'yplan', createdAt: now }, r, { cat }, det, { note: stripZws($('[name=note]', b).value).trim(), updatedAt: now });
           Store.put('meta', rec);
           this.sync();
           toast('연간 플랜을 저장했습니다'); App.render();
