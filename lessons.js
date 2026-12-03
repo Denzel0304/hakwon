@@ -3052,7 +3052,8 @@ const Makeups = {
     });
     let add = 0, chg = gone + ps.done + ps.undone + ps.del + this.mkSync() + this.hwSync(this.collect()) + (typeof Students.firstSync === 'function' ? Students.firstSync() : 0)
       + (typeof Students.bdaySync === 'function' ? Students.bdaySync(mv) : 0)   // 생일 할일 (students.js)
-      + (typeof NewStu !== 'undefined' ? NewStu.sync() : 0);   // 보강 예정 할일 · 첫 등원 할일 · 신규생 할일(sms.js)
+      + (typeof NewStu !== 'undefined' ? NewStu.sync() : 0)   // 보강 예정 할일 · 첫 등원 할일 · 신규생 할일(sms.js)
+      + (typeof YearPlan !== 'undefined' ? YearPlan.sync() : 0);   // 연간 플랜 할일 (yearplan.js · 60일 전에 미리)
     Object.keys(groups).forEach(k => {
       const g = groups[k], mid = 'RT_' + k, t = Store.get('todos', 'TDR_' + k);
       const meta = Store.get('meta', mid);

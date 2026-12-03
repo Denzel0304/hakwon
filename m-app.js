@@ -320,7 +320,7 @@ const MMakeups = {
    · 목록: PC 일정 탭처럼 올해 / 이전 해
    ========================================================= */
 const MEvents = {
-  mode: 'cal',            // 'cal' | 'list'
+  mode: 'cal',            // 'cal' | 'list' | 'year'(연간 플랜 · yearplan.js)
   type: '',               // 종류 필터 ('' = 전체) — 처음에는 전체
   q: '', hidePast: true,
   view: 'cur',            // 목록: 'cur' 올해(+내년 이후) / 'past' 이전 해 (PC 일정 탭과 같음)
@@ -335,12 +335,17 @@ const MEvents = {
     const today = todayStr();
     if (!isYmd(this.sel)) this.sel = today;
     if (!/^\d{4}-\d{2}$/.test(this.month)) this.month = this.sel.slice(0, 7);
+    const ypOk = typeof YearPlan !== 'undefined';
+    if (this.mode === 'year' && !ypOk) this.mode = 'cal';
+    const yr = this.mode === 'year';
     let h = `<div class="m-bar"><div class="m-seg m-grow" role="group" aria-label="보기 방식">
         <button type="button" data-mode="cal" class="${this.mode === 'cal' ? 'on' : ''}">달력</button>
-        <button type="button" data-mode="list" class="${this.mode === 'list' ? 'on' : ''}">목록</button></div>
-      <select data-type class="m-typesel" aria-label="일정 종류"><option value="" ${this.type ? '' : 'selected'}>전체</option>${this.ORDER.map(k => `<option value="${k}" ${this.type === k ? 'selected' : ''}>${EVENT_TYPES[k].label}</option>`).join('')}</select></div>`;
-    h += this.mode === 'cal' ? this.calHtml(today) : this.listShellHtml(today);
-    h += '<button type="button" class="m-fab" data-evadd aria-label="일정 추가" title="일정 · 공휴일 추가">+</button>';
+        <button type="button" data-mode="list" class="${this.mode === 'list' ? 'on' : ''}">목록</button>${ypOk ? `
+        <button type="button" data-mode="year" class="${yr ? 'on' : ''}">연간</button>` : ''}</div>
+      ${yr ? '' : `<select data-type class="m-typesel" aria-label="일정 종류"><option value="" ${this.type ? '' : 'selected'}>전체</option>${this.ORDER.map(k => `<option value="${k}" ${this.type === k ? 'selected' : ''}>${EVENT_TYPES[k].label}</option>`).join('')}</select>`}</div>`;
+    h += yr ? YearPlan.mobileHtml() : this.mode === 'cal' ? this.calHtml(today) : this.listShellHtml(today);
+    h += yr ? '<button type="button" class="m-fab" data-ypadd aria-label="연간 플랜 추가" title="연간 플랜 추가">+</button>'
+      : '<button type="button" class="m-fab" data-evadd aria-label="일정 추가" title="일정 · 공휴일 추가">+</button>';
     main.innerHTML = h;
     this.bind(main);
     const cal = $('.m-cal', main);
@@ -525,6 +530,12 @@ const MEvents = {
     main.onclick = (e) => {
       const md = e.target.closest('[data-mode]'); if (md) { this.mode = md.dataset.mode; App.render(true); return; }
       const vb = e.target.closest('[data-view]'); if (vb) { this.view = vb.dataset.view; App.render(true); return; }
+      // 연간 플랜 (yearplan.js): 해 이동 · 추가(+ / 달마다 +) · 누르면 수정
+      const yb = e.target.closest('[data-ypy]');
+      if (yb) { const n = +yb.dataset.ypy; YearPlan.year = n ? YearPlan.curYear() + n : 0; App.render(); return; }
+      if (e.target.closest('[data-ypadd]')) { YearPlan.edit(null, { year: YearPlan.curYear() }); return; }
+      const ym = e.target.closest('[data-ypaddm]'); if (ym) { YearPlan.edit(null, { year: YearPlan.curYear(), month: +ym.dataset.ypaddm }); return; }
+      const yo = e.target.closest('[data-ypo]'); if (yo) { YearPlan.edit(yo.dataset.ypo, { year: +yo.dataset.ypyear }); return; }
       const ad = e.target.closest('[data-evadd]');
       if (ad) {
         const d = this.mode === 'cal' ? this.sel : todayStr();
@@ -672,7 +683,15 @@ const MTodos = {
     let h = '';
     if (o.exam.length) h += `<div class="m-sec-t">시험 일정</div><div class="m-evs">${o.exam.map(ev => evRow(ev, whenOf(ev), true, true)).join('')}</div>`;
     if (evs.length) h += `<div class="m-sec-t">일정</div><div class="m-evs">${evs.map(ev => evRow(ev, whenOf(ev), false, true)).join('')}</div>`;
-    if (upcoming.length) h += `<div class="m-sec-t">다가오는 일정<span class="small soft">2주</span></div><div class="m-evs">${upcoming.map(ev => evRow(ev, isRange(ev) ? eventRangeLabel(ev) : `${fmtMD(ev.date)} ${ev.start || ''}`.trim(), true, false)).join('')}</div>`;
+    // 연간 플랜(yearplan.js)도 날짜순으로 함께 (같은 날이면 일정 먼저) — 누르면 플랜 수정
+    const ypUp = typeof YearPlan !== 'undefined' ? YearPlan.upcoming(date, end14) : [];
+    const ypRow = (o) => {
+      const st = YearPlan.statusText(YearPlan.status(o.p, o.y));
+      return `<div class="m-ev click" data-ypo="${o.p.id}" data-ypyear="${o.y}">${YearPlan.upBadge(o)}<span class="m-ev-b"><b>${esc(o.p.text)}${dLeft({ date: o.date, endDate: o.end })}</b>
+        <span class="small soft">${esc([YearPlan.rangeLabel(o), st].filter(Boolean).join(' · '))}</span></span></div>`;
+    };
+    if (upcoming.length || ypUp.length) h += `<div class="m-sec-t">다가오는 일정<span class="small soft">2주</span></div><div class="m-evs">${upcoming.map(ev => ({ ev, date: ev.date })).concat(ypUp.map(o => ({ o, date: o.date }))).sort((a, b) => ko(a.date, b.date))
+      .map(it => it.ev ? evRow(it.ev, isRange(it.ev) ? eventRangeLabel(it.ev) : `${fmtMD(it.ev.date)} ${it.ev.start || ''}`.trim(), true, false) : ypRow(it.o)).join('')}</div>`;
 
     // 수업 (PC와 같은 상태 표시 · 일지 건너뛰기 / 취소 · 남은 일지 모두 건너뛰기)
     const unwritten = classes.filter(c => !Lessons.isSaved(c.id, date) && !Lessons.isSkipped(c.id, date));
@@ -727,6 +746,7 @@ const MTodos = {
       }
       const sk = e.target.closest('[data-skip]'); if (sk) { Lessons.askSkip([sk.dataset.skip], this.sel); return; }
       const us = e.target.closest('[data-unskip]'); if (us) { Lessons.unskip(us.dataset.unskip, this.sel); return; }
+      const yo = e.target.closest('[data-ypo]'); if (yo) { YearPlan.edit(yo.dataset.ypo, { year: +yo.dataset.ypyear }); return; }   // 다가오는 일정의 연간 플랜
       const eo = e.target.closest('[data-evo]'); if (eo) { EventModal.open(eo.dataset.evo); return; }
       const cl = e.target.closest('[data-class]'); if (cl) { Lessons.open(this.sel, cl.dataset.class); return; }
       if (e.target.closest('[data-ympick]')) { this.pickYm(); return; }

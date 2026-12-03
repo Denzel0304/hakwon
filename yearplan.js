@@ -1,0 +1,374 @@
+/* =========================================================
+   yearplan.js — 연간 플랜 (해마다 반복되는 계획)
+   · PC: 큰 달력의 '연간' 탭(표) · 큰 달력 달 보기의 흐린 칩 · 날짜 요약 '다가오는 일정'(목록 보기만, 타임라인에는 넣지 않음)
+   · 모바일: 일정 탭의 '연간' · 할일 탭의 '다가오는 일정'
+   테이블은 늘리지 않고 meta 테이블을 쓴다.
+
+   플랜 meta: { id:'YP_…', kind:'yplan', text, cat(분류 이름, '' = 없음), month(1~12),
+                mode:'day'|'week'|'part', day(1~31), week(1~4, 5 = 마지막), part:'early'|'mid'|'late',
+                days(기간 일수, 1 = 하루), importance, memo, time, remind, checklist,   ← 만들어질 할일의 상세
+                off(사용 안 함), skip:[건너뛸 연도…], createdAt, updatedAt }
+     · 시기: 날짜 = 그 달 N일(없는 날이면 그 달 마지막 날)
+             N째 주 = 그 달 N번째 월요일 (마지막 = 그 달 마지막 월요일)
+             상·중·하순 = 1일 · 11일 · 21일
+   분류 meta: id 'YPCAT', { kind:'ypcat', list:[직접 입력한 분류…] } — 직접 입력한 분류는 다음부터 목록에 나온다
+   할일 자동 생성 (sync · Makeups.retSync에서 함께 실행 = 처음 열 때 · 날짜가 바뀔 때 + 플랜을 저장·삭제할 때):
+     · 그 해 시작일이 오늘 ~ 60일 뒤 안에 들어오면 할일을 만든다: todos id TDY_플랜ID_연도 (여러 기기에서 같은 id → 중복 없음)
+     · 만든 기록 meta: id YPM_플랜ID_연도 { kind:'yplan_todo', planId, year, date, text } — 할일을 직접 지워도 다시 만들지 않음
+     · 플랜의 시기·내용을 고치면 아직 안 한 할일도 따라감 (할일의 날짜·내용을 직접 바꾼 것은 그대로)
+     · 플랜 삭제 · 사용 안 함 · 그 해 건너뛰기 → 아직 안 한(오늘 이후) 할일 삭제 (완료한 것·지난 것은 남김)
+   ========================================================= */
+const YearPlan = {
+  AHEAD: 60,                                        // 며칠 전에 할일로 넣어 둘지
+  CATS: [['시험 대비', '#DC5359'], ['특강·방학', '#2A9468'], ['상담·행정', '#8A6CCB']],
+  XCOLORS: ['#2B7FC1', '#D68A1C', '#1F98A6', '#C2537C', '#5C7F2C', '#3E5FBF', '#A0662B'],   // 직접 입력한 분류 색 (입력한 차례대로)
+  NOCAT: '#7A8794',
+  WEEKS: ['첫째', '둘째', '셋째', '넷째', '마지막'],
+  PARTS: { early: ['상순', 1], mid: ['중순', 11], late: ['하순', 21] },
+  CAT_ID: 'YPCAT',
+  year: 0,                                          // 연간 표에서 보고 있는 해 (0 = 올해)
+
+  /* ---------- 데이터 ---------- */
+  plans() { return Store.where('meta', m => m.kind === 'yplan'); },
+  todoId(pid, y) { return 'TDY_' + pid + '_' + y; },
+  markId(pid, y) { return 'YPM_' + pid + '_' + y; },
+  curYear() { return this.year || +todayStr().slice(0, 4); },
+
+  customCats() { const r = Store.get('meta', this.CAT_ID); return r && Array.isArray(r.list) ? r.list.filter(Boolean) : []; },
+  catList() { const pre = this.CATS.map(c => c[0]); return pre.concat(this.customCats().filter(c => !pre.includes(c))); },
+  addCat(name) {
+    name = (name || '').trim();
+    if (!name || this.catList().includes(name)) return;
+    const old = Store.get('meta', this.CAT_ID) || { id: this.CAT_ID, kind: 'ypcat', list: [] };
+    Store.put('meta', Object.assign({}, old, { list: (old.list || []).concat(name), updatedAt: new Date().toISOString() }));
+  },
+  catColor(cat) {
+    const p = this.CATS.find(c => c[0] === cat);
+    if (p) return p[1];
+    const i = this.customCats().indexOf(cat);
+    return i >= 0 ? this.XCOLORS[i % this.XCOLORS.length] : this.NOCAT;
+  },
+
+  /* ---------- 날짜 계산 ---------- */
+  // 그 해의 시작일 (사용 안 함 · 건너뛰기와 상관없이)
+  dateOf(p, y) {
+    const m = Math.min(12, Math.max(1, +p.month || 1)), last = new Date(y, m, 0).getDate();
+    let d;
+    if (p.mode === 'week') {
+      const fm = (8 - new Date(y, m - 1, 1).getDay()) % 7 + 1;                 // 그 달 첫 월요일
+      const w = Math.min(5, Math.max(1, +p.week || 1));
+      d = w === 5 ? (fm + 28 <= last ? fm + 28 : fm + 21) : fm + (w - 1) * 7;  // 5 = 마지막 월요일
+    } else if (p.mode === 'part') d = (this.PARTS[p.part] || this.PARTS.early)[1];
+    else d = Math.min(last, Math.max(1, +p.day || 1));
+    return y + '-' + pad(m) + '-' + pad(d);
+  },
+  span(p) { return Math.max(1, Math.min(92, Math.round(+p.days || 1))); },
+  skipped(p, y) { return !!p.off || (Array.isArray(p.skip) && p.skip.includes(y)); },
+  // 그 해 회차 { p, y, date, end } (사용 안 함 · 건너뜀이면 null)
+  occ(p, y) {
+    if (this.skipped(p, y)) return null;
+    const date = this.dateOf(p, y);
+    return { p, y, date, end: addDaysStr(date, this.span(p) - 1) };
+  },
+  // from ~ to에 걸치는 회차
+  occurrences(from, to) {
+    const y0 = +from.slice(0, 4) - 1, y1 = +to.slice(0, 4), out = [];
+    this.plans().forEach(p => {
+      for (let y = y0; y <= y1; y++) { const o = this.occ(p, y); if (o && o.end >= from && o.date <= to) out.push(o); }
+    });
+    return out.sort((a, b) => ko(a.date, b.date) || ko(a.p.text, b.p.text));
+  },
+  // 다가오는 일정: 보고 있는 날 다음 날 ~ end 사이에 시작하는 회차
+  upcoming(date, end) { return this.occurrences(addDaysStr(date, 1), end).filter(o => o.date > date && o.date <= end); },
+
+  /* ---------- 표기 ---------- */
+  whenLabel(p) {
+    const m = (+p.month || 1) + '월';
+    if (p.mode === 'week') return `${m} ${this.WEEKS[Math.min(5, Math.max(1, +p.week || 1)) - 1]} 주 월요일`;
+    if (p.mode === 'part') return `${m} ${(this.PARTS[p.part] || this.PARTS.early)[0]}`;
+    return `${m} ${+p.day || 1}일`;
+  },
+  rangeLabel(o) { return o.end > o.date ? fmtMD(o.date) + ' ~ ' + fmtMD(o.end) : fmtMD(o.date); },
+  // 연간 표의 주 칸 (1~5): N째 주 = N / 날짜 = 1~7일 첫째 칸, 8~14일 둘째 칸 …
+  col(p, y) { return p.mode === 'week' ? Math.min(5, Math.max(1, +p.week || 1)) : Math.min(5, Math.ceil(+this.dateOf(p, y).slice(8) / 7)); },
+  // 그 해 할일 상태: done 완료 / made 할일에 들어감 / gone 만들었다가 지움 / '' 아직
+  status(p, y) {
+    const t = Store.get('todos', this.todoId(p.id, y));
+    if (t) return t.done ? 'done' : 'made';
+    return Store.get('meta', this.markId(p.id, y)) ? 'gone' : '';
+  },
+  statusText(st) { return { done: '할일 완료', made: '할일에 들어감', gone: '할일을 지움' }[st] || ''; },
+  catBadge(p) {
+    const c = this.catColor(p.cat || '');
+    return `<span class="badge yp-badge" style="--c:${c}">${esc(p.cat || '플랜')}</span>`;
+  },
+  // 다가오는 일정용 배지
+  upBadge(o) { return `<span class="badge yp-badge" style="--c:${this.catColor(o.p.cat || '')}" title="${esc(o.p.cat || '연간 플랜')}">플랜</span>`; },
+
+  /* ---------- 할일 자동 생성 ---------- */
+  sync() {
+    if (!Store.firstPullDone || !Auth.key() || typeof TodoX === 'undefined') return 0;
+    const today = todayStr(), lim = addDaysStr(today, this.AHEAD), y0 = +today.slice(0, 4), iso = new Date().toISOString();
+    let add = 0, chg = 0;
+    // 플랜 삭제 · 사용 안 함 · 그 해 건너뜀 → 아직 안 한 할일만 삭제 + 만든 기록 삭제
+    Store.where('meta', m => m.kind === 'yplan_todo').forEach(m => {
+      const p = Store.get('meta', m.planId);
+      if (p && p.kind === 'yplan' && this.occ(p, m.year)) return;
+      const t = Store.get('todos', this.todoId(m.planId, m.year));
+      if (t && !t.done && t.date >= today) { Store.del('todos', t.id); chg++; }
+      Store.del('meta', m.id);
+    });
+    this.plans().forEach(p => {
+      [y0, y0 + 1].forEach(y => {
+        const o = this.occ(p, y);
+        if (!o) return;
+        const mid = this.markId(p.id, y), tid = this.todoId(p.id, y), meta = Store.get('meta', mid), text = (p.text || '').trim();
+        if (!meta) {
+          if (o.date < today || o.date > lim) return;
+          Store.put('meta', { id: mid, kind: 'yplan_todo', planId: p.id, year: y, date: o.date, text, createdAt: iso });
+          if (!Store.get('todos', tid)) {
+            const det = TodoX.detailVals(p);
+            det.checklist = det.checklist.map(x => ({ t: x.t, d: false }));
+            Store.put('todos', Object.assign({ id: tid, lessonId: '', classId: '', date: o.date, text, done: false, createdAt: iso,
+              order: TodoX.maxOrder(o.date) + 1, doneAt: '', remindDone: false, ypKey: p.id + '_' + y }, det));
+            add++;
+          }
+          return;
+        }
+        // 플랜을 고쳤을 때: 아직 안 한 할일 따라가기 (할일의 날짜·내용을 직접 바꾼 것은 그대로)
+        const t = Store.get('todos', tid);
+        if (!t || t.done || t.date < today) return;
+        const tp = {}, mp = {};
+        if (o.date !== meta.date && t.date === meta.date && o.date >= today) {
+          Object.assign(tp, { date: o.date, order: TodoX.maxOrder(o.date) + 1, remindDone: false });
+          mp.date = o.date;
+        }
+        if (text !== meta.text && t.text === meta.text) { tp.text = text; mp.text = text; }
+        if (Object.keys(tp).length) { Store.put('todos', Object.assign({}, t, tp)); chg++; }
+        if (Object.keys(mp).length) Store.put('meta', Object.assign({}, meta, mp));
+      });
+    });
+    if (add) toast(`연간 플랜 할일 ${add}개를 추가했습니다`);
+    return add + chg;
+  },
+
+  /* ---------- 추가·수정 창 ---------- */
+  // preset: { year(건너뛰기·미리보기 기준 해), month, mode, week }
+  edit(id, preset = {}) {
+    const p0 = id ? Store.get('meta', id) : null;
+    if (id && !(p0 && p0.kind === 'yplan')) { toast('삭제된 플랜입니다'); return; }
+    const ty = +todayStr().slice(0, 4), cy = +preset.year || this.curYear();
+    const v = Object.assign({ text: '', cat: '', month: preset.month || new Date().getMonth() + 1, mode: preset.mode || 'week', day: 1,
+      week: preset.week || 1, part: 'early', days: 1, off: false, skip: [] }, p0 || {});
+    let det = TodoX.detailVals(v);
+    const cats = this.catList();
+    if (v.cat && !cats.includes(v.cat)) cats.push(v.cat);
+    const sel = (a, b) => (String(a) === String(b) ? 'selected' : '');
+    const body = `<div class="form ev-form yp-form">
+      <label class="req">내용</label><input type="text" name="text" value="${esc(v.text)}" maxlength="60" placeholder="예: 겨울방학 특강 준비">
+      <label>분류</label><div class="row"><select name="cat"><option value="">없음</option>${cats.map(c => `<option value="${esc(c)}" ${sel(c, v.cat)}>${esc(c)}</option>`).join('')}<option value="__new">직접 입력…</option></select>
+        <input type="text" name="catNew" maxlength="12" placeholder="새 분류 이름" hidden style="width:140px"></div>
+      <label class="req">시기</label><div class="row">
+        <select name="month">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${sel(i + 1, v.month)}>${i + 1}월</option>`).join('')}</select>
+        <select name="mode"><option value="week" ${sel('week', v.mode)}>N째 주</option><option value="part" ${sel('part', v.mode)}>상·중·하순</option><option value="day" ${sel('day', v.mode)}>날짜</option></select>
+        <span data-m="week"><select name="week">${this.WEEKS.map((w, i) => `<option value="${i + 1}" ${sel(i + 1, v.week)}>${w} 주</option>`).join('')}</select> 월요일</span>
+        <span data-m="part"><select name="part">${Object.keys(this.PARTS).map(k => `<option value="${k}" ${sel(k, v.part)}>${this.PARTS[k][0]} (${this.PARTS[k][1]}일)</option>`).join('')}</select></span>
+        <span data-m="day"><input type="number" name="day" min="1" max="31" value="${+v.day || 1}" style="width:64px"> 일</span></div>
+      <label>기간</label><div class="row"><input type="number" name="days" min="1" max="92" value="${this.span(v)}" style="width:64px"> 일 동안 <span class="hint">1 = 하루</span></div>
+      <label>할일 상세</label><div class="row"><button type="button" class="btn sm" data-ypdet>설정</button><span class="small soft" data-ypdets></span></div>
+      <label class="top">날짜</label><div class="small" data-yppv></div>
+      <label class="top">설정</label><div class="yp-chks"><label class="chk"><input type="checkbox" name="skip" ${(v.skip || []).includes(cy) ? 'checked' : ''}>${cy}년만 건너뛰기</label>
+        <label class="chk"><input type="checkbox" name="off" ${v.off ? 'checked' : ''}>사용 안 함 (할일을 만들지 않음)</label></div>
+      <div></div><div class="hint">해마다 이 날짜 ${this.AHEAD}일 전에 할일로 자동 추가됩니다. 만들어진 할일은 보통 할일처럼 고치거나 옮길 수 있습니다.</div>
+    </div>`;
+    // 입력 칸 → 플랜 값
+    const read = (b) => {
+      const g = (n) => $(`[name=${n}]`, b);
+      const skip = (v.skip || []).filter(y => y !== cy);
+      if (g('skip').checked) skip.push(cy);
+      return {
+        text: g('text').value.trim(), month: +g('month').value, mode: g('mode').value, week: +g('week').value, part: g('part').value,
+        day: Math.min(31, Math.max(1, Math.round(+g('day').value || 1))), days: Math.min(92, Math.max(1, Math.round(+g('days').value || 1))),
+        off: g('off').checked, skip: skip.sort(),
+      };
+    };
+    const draw = (b) => {
+      const mode = $('[name=mode]', b).value;
+      $$('[data-m]', b).forEach(s => { s.hidden = s.dataset.m !== mode; });
+      $('[name=catNew]', b).hidden = $('[name=cat]', b).value !== '__new';
+      const d = Object.assign({ id: p0 ? p0.id : '' }, read(b));
+      const yrs = [...new Set([cy, cy === ty ? ty + 1 : ty])].sort();
+      $('[data-yppv]', b).innerHTML = yrs.map(y => {
+        const date = this.dateOf(d, y), end = addDaysStr(date, this.span(d) - 1);
+        const st = p0 ? this.statusText(this.status(p0, y)) : '';
+        const sk = this.skipped(d, y) ? ' <span class="badge gray">건너뜀</span>' : '';
+        return `<div>${y}년: <b>${esc(end > date ? fmtMD(date) + ' ~ ' + fmtMD(end) : fmtMD(date))}</b>${sk}${st ? ` <span class="small soft">· ${st}</span>` : ''}</div>`;
+      }).join('');
+      $('[data-ypdets]', b).textContent = TodoX.detailSummary(det) || '없음';
+    };
+    Modal.open({
+      title: p0 ? '연간 플랜 수정' : '연간 플랜 추가', size: 'md', body,
+      onMount: (b) => {
+        draw(b);
+        b.addEventListener('input', () => draw(b));
+        b.addEventListener('change', (e) => {
+          draw(b);
+          if (e.target.matches('[name=cat]') && e.target.value === '__new') setTimeout(() => $('[name=catNew]', b).focus(), 0);
+        });
+        $('[data-ypdet]', b).addEventListener('click', async () => {
+          const r = read(b), d = Object.assign({ text: r.text, date: this.dateOf(r, cy) }, det);
+          if (await TodoX.detailDlg(d, '이 플랜으로 만들어지는 할일에 들어갈 설정입니다.')) { det = TodoX.detailVals(d); draw(b); }
+        });
+        if (!p0) setTimeout(() => $('[name=text]', b).focus(), 30);
+      },
+      buttons: [
+        ...(p0 ? [{ text: '삭제', cls: 'danger', left: true, onClick: async () => {
+          if (!await confirmDlg('이 연간 플랜을 삭제할까요?\n이미 들어간 할일 중 아직 안 한 것도 함께 지웁니다.', '삭제', true)) return false;
+          Store.del('meta', p0.id);
+          this.sync();
+          toast('연간 플랜을 삭제했습니다'); App.render();
+        } }] : []),
+        { text: '취소' },
+        { text: '저장', cls: 'primary', primary: true, onClick: (m) => {
+          const b = m.body, r = read(b);
+          if (!r.text) { toast('내용을 입력하세요'); return false; }
+          let cat = $('[name=cat]', b).value;
+          if (cat === '__new') {
+            cat = $('[name=catNew]', b).value.trim();
+            if (!cat) { toast('새 분류 이름을 입력하세요'); return false; }
+            this.addCat(cat);
+          }
+          det.checklist = (det.checklist || []).map(x => ({ t: x.t, d: false }));
+          const now = new Date().toISOString();
+          const rec = Object.assign({}, p0 || { id: uid('YP'), kind: 'yplan', createdAt: now }, r, { cat }, det, { updatedAt: now });
+          Store.put('meta', rec);
+          this.sync();
+          toast('연간 플랜을 저장했습니다'); App.render();
+        } },
+      ],
+    });
+  },
+
+  /* ---------- PC: 큰 달력 '연간' 탭 ---------- */
+  // 제목줄 오른쪽 (BigCal.head에서 부름)
+  headHtml() {
+    const y = this.curYear(), cur = y === +todayStr().slice(0, 4);
+    return `<div class="dnav dnav-m">
+      <button type="button" class="dnav-arr" data-ypy="-1" title="이전 해" aria-label="이전 해">‹</button>
+      <span class="dnav-ttl" style="cursor:default">${y}년</span>
+      <button type="button" class="dnav-arr" data-ypy="1" title="다음 해" aria-label="다음 해">›</button>
+      <button type="button" class="dnav-now${cur ? ' is-cur' : ''}" data-ypy="0" ${cur ? 'disabled' : ''} title="올해로">올해</button></div>
+      <button class="btn primary" data-a="ypadd">+ 플랜 추가</button>
+      <span class="grow"></span>${this.catList().map(c => `<span class="badge yp-badge" style="--c:${this.catColor(c)}">${esc(c)}</span>`).join(' ')}`;
+  },
+  // 칩 안 글자: 내용 + 날짜 + 상태
+  chipHtml(p, y, cut) {
+    const date = this.dateOf(p, y), end = addDaysStr(date, this.span(p) - 1), skip = this.skipped(p, y), st = skip ? '' : this.status(p, y);
+    const tip = [p.text, this.whenLabel(p), (end > date ? fmtMD(date) + ' ~ ' + fmtMD(end) : fmtMD(date)), p.cat, skip ? (p.off ? '사용 안 함' : y + '년 건너뜀') : this.statusText(st)].filter(Boolean).join(' · ');
+    return `<span class="yp-chip${skip ? ' off' : ''}${st === 'done' ? ' done' : ''}" data-yp="${p.id}" data-ypyear="${y}" style="--c:${this.catColor(p.cat || '')}" title="${esc(tip)}">`
+      + `${st === 'done' ? '✓ ' : st === 'made' ? '<i class="yp-dot"></i>' : ''}<b>${esc(p.text)}</b><small>${esc(fmtMD(date))}${end > date ? '~' : ''}</small>${cut ? ' →' : ''}</span>`;
+  },
+  render(main) {
+    const y = this.curYear(), today = todayStr(), ty = +today.slice(0, 4);
+    const nowM = y === ty ? +today.slice(5, 7) : 0, nowW = Math.min(5, Math.ceil(+today.slice(8) / 7));
+    const plans = this.plans();
+    let h = `${BigCal.head(today.slice(0, 7))}<div class="yp-grid"><div class="yp-hrow"><span></span>${[1, 2, 3, 4, 5].map(w => `<span>${w}주</span>`).join('')}</div>`;
+    for (let m = 1; m <= 12; m++) {
+      // 이 달의 플랜 → 칸(주) 범위 · 줄(lane) 배정 (기간이 다음 달로 넘어가면 이 달 끝까지만 + →)
+      const items = plans.filter(p => (+p.month || 1) === m).map(p => {
+        const c0 = this.col(p, y), date = this.dateOf(p, y), end = addDaysStr(date, this.span(p) - 1);
+        const sameM = end.slice(0, 7) === date.slice(0, 7);
+        const c1 = sameM ? Math.max(c0, Math.min(5, Math.ceil(+end.slice(8) / 7))) : 5;
+        return { p, c0, c1, cut: !sameM, date };
+      }).sort((a, b) => a.c0 - b.c0 || b.c1 - a.c1 || ko(a.date, b.date) || ko(a.p.text, b.p.text));
+      const lanes = [];
+      items.forEach(it => {
+        let k = lanes.findIndex(e => e < it.c0);
+        if (k < 0) { k = lanes.length; lanes.push(0); }
+        lanes[k] = it.c1; it.ln = k;
+      });
+      const L = Math.max(1, lanes.length);
+      h += `<div class="yp-row${m === nowM ? ' cur' : ''}" style="--ln:${L}"><span class="yp-m" style="grid-row:1 / span ${L}">${m}월</span>`;
+      for (let w = 1; w <= 5; w++) {
+        h += `<span class="yp-cell${m === nowM && w === nowW ? ' now' : ''}" data-ypcell="${m}|${w}" style="grid-column:${w + 1};grid-row:1 / span ${L}" title="${m}월 ${w}주에 플랜 추가">${m === nowM && w === nowW ? '<em>이번 주</em>' : ''}</span>`;
+      }
+      items.forEach(it => { h += `<span class="yp-slot" style="grid-column:${it.c0 + 1} / ${it.c1 + 2};grid-row:${it.ln + 1}">${this.chipHtml(it.p, y, it.cut)}</span>`; });
+      h += '</div>';
+    }
+    h += `</div><p class="small muted" style="margin:8px 2px 0">빈 칸을 누르면 그 달·주에 플랜을 추가합니다 · 칩을 누르면 수정 · 날짜 ${this.AHEAD}일 전에 할일로 자동 추가 (<i class="yp-dot"></i> 할일에 들어감 · ✓ 완료 · 흐린 칩 = 건너뜀/사용 안 함)</p>`;
+    if (!plans.length) h += '<div class="panel" style="margin-top:10px"><div class="empty">등록된 연간 플랜이 없습니다. “+ 플랜 추가”나 빈 칸을 눌러 해마다 반복되는 계획을 넣어 보세요.</div></div>';
+    main.innerHTML = h;
+    main.onclick = (e) => {
+      const mb = e.target.closest('[data-mode]'); if (mb) { BigCal.mode = mb.dataset.mode; App.go('calendar', {}); return; }
+      const yb = e.target.closest('[data-ypy]');
+      if (yb) { const n = +yb.dataset.ypy; this.year = n ? this.curYear() + n : 0; App.render(); return; }
+      if (e.target.closest('[data-a=ypadd]')) { this.edit(null, { year: y }); return; }
+      const ch = e.target.closest('[data-yp]'); if (ch) { this.edit(ch.dataset.yp, { year: +ch.dataset.ypyear }); return; }
+      const c = e.target.closest('[data-ypcell]');
+      if (c) { const [m, w] = c.dataset.ypcell.split('|').map(Number); this.edit(null, { year: y, month: m, mode: 'week', week: w }); }
+    };
+    main.onchange = main.oninput = null;
+  },
+
+  /* ---------- PC: 큰 달력 달 보기의 흐린 칩 ---------- */
+  calChip(o) {
+    return `<span class="bc-item yp-cal" data-yp="${o.p.id}" data-ypyear="${o.y}" style="--c:${this.catColor(o.p.cat || '')}" title="${esc(['연간 플랜', o.p.text, this.rangeLabel(o), this.statusText(this.status(o.p, o.y))].filter(Boolean).join(' · '))}">플랜 ${esc(o.p.text)}</span>`;
+  },
+
+  /* ---------- 모바일: 일정 탭 '연간' (달마다 목록) ---------- */
+  mobileHtml() {
+    const y = this.curYear(), today = todayStr(), ty = +today.slice(0, 4), nowM = y === ty ? +today.slice(5, 7) : 0;
+    const plans = this.plans();
+    let h = `<div class="panel" style="padding:8px 10px"><div class="mc-head" style="margin:0"><span class="mc-title">${y}년 연간 플랜</span>
+      <button type="button" class="mc-nav" data-ypy="-1" aria-label="이전 해">‹</button>
+      <button type="button" class="mc-today" data-ypy="0">올해</button>
+      <button type="button" class="mc-nav" data-ypy="1" aria-label="다음 해">›</button></div></div>`;
+    for (let m = 1; m <= 12; m++) {
+      const list = plans.filter(p => (+p.month || 1) === m).map(p => ({ p, date: this.dateOf(p, y) })).sort((a, b) => ko(a.date, b.date) || ko(a.p.text, b.p.text));
+      h += `<div class="m-sec-t${m === nowM ? ' yp-mcur' : ''}">${m}월${m === nowM ? ' <span class="badge">이번 달</span>' : ''}<span class="m-grow"></span><button type="button" class="btn sm ghost" data-ypaddm="${m}" aria-label="${m}월에 플랜 추가">+</button></div>`;
+      if (!list.length) { h += '<div class="small muted" style="padding:0 4px 4px">없음</div>'; continue; }
+      h += '<div class="m-evs">' + list.map(({ p, date }) => {
+        const end = addDaysStr(date, this.span(p) - 1), skip = this.skipped(p, y), st = skip ? '' : this.status(p, y);
+        const bits = [this.whenLabel(p), end > date ? fmtMD(date) + ' ~ ' + fmtMD(end) : fmtMD(date), skip ? (p.off ? '사용 안 함' : '건너뜀') : this.statusText(st)].filter(Boolean);
+        return `<div class="m-ev click${skip ? ' past' : ''}" data-ypo="${p.id}" data-ypyear="${y}">${this.catBadge(p)}
+          <span class="m-ev-b"><b>${st === 'done' ? '✓ ' : ''}${esc(p.text)}</b><span class="small soft">${esc(bits.join(' · '))}</span></span></div>`;
+      }).join('') + '</div>';
+    }
+    return h;
+  },
+};
+
+/* ---------- 스타일 (PC · 모바일 공용) ---------- */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+.badge.yp-badge { background: color-mix(in srgb, var(--c) 16%, var(--surface)); color: var(--c); }
+.yp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--accent)); margin-right: 4px; vertical-align: 1px; }
+.yp-grid { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.yp-hrow, .yp-row { display: grid; grid-template-columns: 56px repeat(5, minmax(0, 1fr)); }
+.yp-hrow span { padding: 6px 0; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); border-bottom: 1px solid var(--line-strong); }
+.yp-hrow span + span, .yp-cell { border-left: 1px solid var(--line); }
+.yp-row { grid-template-rows: repeat(var(--ln), minmax(30px, auto)); border-bottom: 1px solid var(--line); }
+.yp-row:last-child { border-bottom: 0; }
+.yp-m { grid-column: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; font-weight: 700; font-size: 13.5px; color: var(--ink-soft); }
+.yp-row.cur .yp-m { color: var(--accent-ink); }
+.yp-cell { cursor: pointer; position: relative; }
+.yp-cell:hover { background: var(--accent-soft); }
+.yp-cell.now { background: var(--warn-soft); }
+.yp-cell em { position: absolute; right: 4px; bottom: 2px; font-style: normal; font-size: 10.5px; color: var(--warn); font-weight: 700; pointer-events: none; }
+.yp-slot { z-index: 1; min-width: 0; padding: 3px 4px; pointer-events: none; display: flex; align-items: center; }
+.yp-chip { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 7px 3px 6px; border-left: 4px solid var(--c); border-radius: 4px;
+  background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--ink); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.yp-chip b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.yp-chip small { flex: none; color: var(--ink-mute); font-size: 11px; }
+.yp-chip:hover { background: color-mix(in srgb, var(--c) 26%, var(--surface)); }
+.yp-chip.done b { color: var(--ink-soft); }
+.yp-chip.off { opacity: .45; border-left-style: dashed; }
+.bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); border-left: 3px dashed var(--c); border-radius: 4px; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
+.bc2 .bc2-items .bc-item.yp-cal:hover { background: color-mix(in srgb, var(--c) 14%, var(--surface)); opacity: 1; }
+.yp-chks { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.yp-form [hidden] { display: none !important; }
+.m-sec-t.yp-mcur { color: var(--accent-ink); }
+`;
+  document.head.appendChild(st);
+})();

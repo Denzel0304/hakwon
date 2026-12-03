@@ -297,24 +297,26 @@ const MiniCal = {
 
 /* ---------- 큰 달력 ---------- */
 const BigCal = {
-  filters: { exam: true, pre: true, weekend: true, etc: true, holiday: true },
+  filters: { exam: true, pre: true, weekend: true, etc: true, holiday: true, plan: true },   // plan: 연간 플랜 (yearplan.js)
   userH: 0,                        // 끌어서 바꾼 높이 (큰 달력을 떠나면 초기화)
-  mode: 'cal',                     // 'cal' 달력 / 'list' 목록 (EventsPage) — 큰 달력을 떠나면 달력으로
+  mode: 'cal',                     // 'cal' 달력 / 'list' 목록 (EventsPage) / 'year' 연간 플랜 (yearplan.js) — 큰 달력을 떠나면 달력으로
   onLeave() { this.userH = 0; this.mode = 'cal'; },
   // 제목줄: 달력·목록 공통 (달력에서만 달 이동·종류 체크박스)
   head(mKey) {
-    const list = this.mode === 'list', f = this.filters;
+    const list = this.mode === 'list', yr = this.mode === 'year', f = this.filters;
+    const ypOk = typeof YearPlan !== 'undefined';
     return `<div class="page-head">
       <h1>큰 달력</h1>
-      <div class="bc-mode">${[['cal', '달력'], ['list', '목록']].map(([k, t]) => `<button type="button" data-mode="${k}" class="${this.mode === k ? 'active' : ''}">${t}</button>`).join('')}</div>
-      ${list ? '' : NavBar.month(mKey, { prev: 'data-a="prev"', next: 'data-a="next"', now: 'data-a="this"', pick: 'data-ympick' })}
+      <div class="bc-mode">${[['cal', '달력'], ['list', '목록']].concat(ypOk ? [['year', '연간']] : []).map(([k, t]) => `<button type="button" data-mode="${k}" class="${this.mode === k ? 'active' : ''}">${t}</button>`).join('')}</div>
+      ${yr ? YearPlan.headHtml() : `${list ? '' : NavBar.month(mKey, { prev: 'data-a="prev"', next: 'data-a="next"', now: 'data-a="this"', pick: 'data-ympick' })}
       <button class="btn primary" data-a="add">+ 일정 추가</button><button class="btn" data-a="addhol">+ 공휴일 추가</button>
       ${list ? '' : `<span class="grow"></span>
-      ${Object.keys(EVENT_TYPES).map(k => `<label class="chk"><input type="checkbox" data-f="${k}" ${f[k] ? 'checked' : ''}>${EVENT_TYPES[k].label}</label>`).join('')}`}
+      ${Object.keys(EVENT_TYPES).map(k => `<label class="chk"><input type="checkbox" data-f="${k}" ${f[k] ? 'checked' : ''}>${EVENT_TYPES[k].label}</label>`).join('')}${ypOk ? `<label class="chk"><input type="checkbox" data-f="plan" ${f.plan ? 'checked' : ''}>연간 플랜</label>` : ''}`}`}
     </div>`;
   },
   render(main, p) {
     if (this.mode === 'list') { EventsPage.render(main, p); return; }
+    if (this.mode === 'year' && typeof YearPlan !== 'undefined') { YearPlan.render(main, p); return; }
     const base = p.month ? parseYmd(p.month + '-01') : parseYmd(App.selDate);
     const y = base.getFullYear(), m = base.getMonth();
     const mKey = y + '-' + pad(m + 1);
@@ -329,6 +331,8 @@ const BigCal = {
     // 달력에 쓰는 이름: 날짜 요약(다가오는 일정)과 같은 라벨(시험·기타·영어·직보) + 같은 글자 (evTagHtml · evText)
     const calHtml = (ev) => evTagHtml(ev, 'bc-tag') + esc(evText(ev));
     const colors = barColorMap(ranges.filter(ev => evEnd(ev) >= ymd(start) && ev.date <= ymd(addDays(start, weeks * 7 - 1))));
+    // 연간 플랜: 시작일 칸에 흐린 칩 (yearplan.js · '연간 플랜' 체크로 켜고 끔)
+    const ypOcc = f.plan && typeof YearPlan !== 'undefined' ? YearPlan.occurrences(ymd(start), ymd(addDays(start, weeks * 7 - 1))) : [];
 
     let h = `${this.head(mKey)}<div class="bc2"><div class="bc2-wds">${DOW.map((w, i) => `<div class="bc-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('')}</div>`;
 
@@ -358,7 +362,7 @@ const BigCal = {
         const items = singles.filter(ev => ev.date === k).sort((a, b) => ko(a.start, b.start)).map(ev => {
           const tip = (ev.start ? ev.start + ' ' : '') + eventShort(ev);       // 마우스를 올리면 종류까지 전체 이름
           return `<span class="bc-item ${evType(ev)}" data-ev="${ev.id}" title="${esc(tip)}">${ev.start ? esc(ev.start) + ' ' : ''}${calHtml(ev)}</span>`;
-        }).join('');
+        }).join('') + ypOcc.filter(o => o.date === k).map(o => YearPlan.calChip(o)).join('');
         h += `<div class="${cls.join(' ')}" data-date="${k}"><span class="n">${d.getDate()}</span><div class="bc2-items">${items}</div></div>`;
       });
       segs.forEach(sg => {
@@ -423,6 +427,8 @@ const BigCal = {
         App.go('calendar', { month: nm.getFullYear() + '-' + pad(nm.getMonth() + 1) });
         return;
       }
+      const yp = e.target.closest('[data-yp]');
+      if (yp) { YearPlan.edit(yp.dataset.yp, { year: +yp.dataset.ypyear }); return; }
       const ev = e.target.closest('[data-ev]');
       if (ev) { EventModal.open(ev.dataset.ev); return; }
       const cell = e.target.closest('[data-date]');
@@ -531,7 +537,8 @@ const DayPage = {
   },
   upHtml(date, isToday, ongoing) {
     const d = this.upData(date, ongoing);
-    if (!d.ongoing.length && !d.rows.length) return '';
+    d.plans = typeof YearPlan !== 'undefined' ? YearPlan.upcoming(date, d.end14) : [];   // 연간 플랜: 목록 보기에만 (타임라인에는 넣지 않음)
+    if (!d.ongoing.length && !d.rows.length && !d.plans.length) return '';
     const v = this.upView;
     return `<div class="panel up-card${v === 'tl' ? ' v-tl' : ''}" style="--o:1"><h2>다가오는 일정 <span class="sub">2주</span>
       <span class="up-tg" role="group" aria-label="보기 방식"><button type="button" data-upv="list" class="${v === 'list' ? 'on' : ''}">목록</button><button type="button" data-upv="tl" class="${v === 'tl' ? 'on' : ''}">타임라인</button></span></h2>
@@ -572,15 +579,22 @@ const DayPage = {
     if (d.ongoing.length) h += `<div class="up-sec">진행 중</div><div class="list">${d.ongoing.map(ev => row(ev, true)).join('')}</div>`;
     const mon0 = mondayOf(parseYmd(date)), WK = ['이번 주', '다음 주', '다다음 주'];
     let cur = -1;
-    d.rows.forEach(ev => {
-      const w = Math.round((mondayOf(parseYmd(ev.date)) - mon0) / (7 * 864e5));
+    // 연간 플랜 줄: [플랜] 내용 D-n · 할일 상태 (누르면 플랜 수정)
+    const ypRow = (o) => {
+      const st = YearPlan.statusText(YearPlan.status(o.p, o.y));
+      return `<div class="list-item click" data-yp="${o.p.id}" data-ypyear="${o.y}"><span class="when">${esc(YearPlan.rangeLabel(o))}</span>
+        <div class="what">${YearPlan.upBadge(o)} <b>${esc(o.p.text)}</b>${dBadge({ date: o.date, endDate: o.end })}${st ? ` <span class="up-rep">· ${st}</span>` : ''}</div></div>`;
+    };
+    // 일정과 플랜을 날짜순으로 (같은 날이면 일정 먼저)
+    d.rows.map(ev => ({ ev, date: ev.date })).concat((d.plans || []).map(o => ({ o, date: o.date }))).sort((a, b) => ko(a.date, b.date)).forEach(it => {
+      const w = Math.round((mondayOf(parseYmd(it.date)) - mon0) / (7 * 864e5));
       if (w !== cur) {
         if (cur !== -1) h += '</div>';
         cur = w;
         const m = addDays(mon0, w * 7);
         h += `<div class="up-sec">${WK[w] || w + '주 뒤'} <span>${fmtMD(ymd(m))} ~ ${fmtMD(ymd(addDays(m, 6)))}</span></div><div class="list">`;
       }
-      h += row(ev, false);
+      h += it.ev ? row(it.ev, false) : ypRow(it.o);
     });
     if (cur !== -1) h += '</div>';
     return h;
@@ -741,6 +755,7 @@ const DayPage = {
       const sk = e.target.closest('[data-skip]'); if (sk) { Lessons.askSkip([sk.dataset.skip], date); return; }
       const us = e.target.closest('[data-unskip]'); if (us) { Lessons.unskip(us.dataset.unskip, date); return; }
       if (TodoX.handleClick(e)) return;
+      const yp = e.target.closest('[data-yp]'); if (yp) { YearPlan.edit(yp.dataset.yp, { year: +yp.dataset.ypyear }); return; }   // 다가오는 일정의 연간 플랜
       const ev = e.target.closest('[data-ev]'); if (ev) { EventModal.open(ev.dataset.ev); return; }
       const cl = e.target.closest('[data-class]'); if (cl) { Lessons.open(date, cl.dataset.class); }
     };
