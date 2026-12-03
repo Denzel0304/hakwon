@@ -117,8 +117,8 @@ const YearPlan = {
     const c = this.catColor(p.cat || '');
     return `<span class="badge yp-badge" style="--c:${c}">${esc(p.cat || '플랜')}</span>`;
   },
-  // 다가오는 일정용 배지
-  upBadge(o) { return `<span class="badge yp-badge" style="--c:${this.catColor(o.p.cat || '')}" title="${esc(o.p.cat || '연간 플랜')}">플랜</span>`; },
+  // 다가오는 일정 · 큰 달력 '+N' 목록용 표시: [연간] (할일 목록 · 큰 달력과 같은 진한 테마색)
+  upBadge(o) { return `<span class="yp-tag" title="${esc(o.p.cat ? '연간 플랜 · ' + o.p.cat : '연간 플랜')}">[연간]</span>`; },
 
   /* ---------- 할일 자동 생성 ---------- */
   sync() {
@@ -361,7 +361,7 @@ const YearPlan = {
 
   /* ---------- PC: 큰 달력 달 보기의 흐린 칩 ---------- */
   calChip(o) {
-    return `<span class="bc-item yp-cal" data-yp="${o.p.id}" data-ypyear="${o.y}" style="--c:${this.catColor(o.p.cat || '')}" title="${esc(['연간 플랜', o.p.text, this.rangeLabel(o), this.statusText(this.status(o.p, o.y))].filter(Boolean).join(' · '))}">플랜 ${esc(o.p.text)}</span>`;
+    return `<span class="bc-item yp-cal" data-yp="${o.p.id}" data-ypyear="${o.y}" style="--c:${this.catColor(o.p.cat || '')}" title="${esc(['연간 플랜', o.p.text, this.rangeLabel(o), this.statusText(this.status(o.p, o.y))].filter(Boolean).join(' · '))}"><span class="yp-tag">[연간]</span> ${esc(o.p.text)}</span>`;
   },
 
   /* ---------- 모바일: 일정 탭 '연간' (달마다 목록) ---------- */
@@ -425,6 +425,8 @@ const YearPlan = {
 .yp-chip.done b { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .75; }
 .yp-chip.off { opacity: .45; border-left-style: dashed; }
 .bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); border-left: 3px dashed var(--c); border-radius: 4px; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
+.yp-tag { color: var(--accent-ink); font-weight: 800; white-space: nowrap; }   /* 할일 목록의 [연간]과 같은 색 */
+.m-ev > .yp-tag { flex: none; margin-top: 1px; }
 .bc2 .bc2-items .bc-item.yp-cal:hover { background: color-mix(in srgb, var(--c) 14%, var(--surface)); opacity: 1; }
 .yp-chks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 /* 플랜 추가·수정 창: 왼쪽 입력 / 오른쪽 확인·설정 (좁은 화면은 한 줄로) */
