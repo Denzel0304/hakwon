@@ -363,12 +363,12 @@ const BigCal = {
           const tip = (ev.start ? ev.start + ' ' : '') + eventShort(ev);       // 마우스를 올리면 종류까지 전체 이름
           return `<span class="bc-item ${evType(ev)}" data-ev="${ev.id}" title="${esc(tip)}">${ev.start ? esc(ev.start) + ' ' : ''}${calHtml(ev)}</span>`;
         }).join('') + ypOcc.filter(o => o.date === k).map(o => YearPlan.calChip(o)).join('');
-        h += `<div class="${cls.join(' ')}" data-date="${k}"><span class="n">${d.getDate()}</span><div class="bc2-items">${items}</div></div>`;
+        h += `<div class="${cls.join(' ')}" data-date="${k}"><span class="n" title="${esc(fmtMD(k))} 날짜 요약 보기">${d.getDate()}</span><div class="bc2-items">${items}</div></div>`;
       });
       segs.forEach(sg => {
         const col = colors[barKey(sg.ev)];
         const label = (sg.contL ? '→ ' : '') + calHtml(sg.ev) + esc((sg.ev.start && !sg.contL ? ' ' + sg.ev.start : '') + (sg.contR ? '  →' : ''));
-        h += `<div class="bc2-bar ${sg.contL ? 'cont-l' : 'tl'} ${sg.contR ? 'cont-r' : 'tr'}" data-ev="${sg.ev.id}"
+        h += `<div class="bc2-bar ${sg.contL ? 'cont-l' : 'tl'} ${sg.contR ? 'cont-r' : 'tr'}" data-ev="${sg.ev.id}" data-c0="${sg.c0}" data-c1="${sg.c1}"
           style="left:calc(${sg.c0 / 7 * 100}% + 3px);width:calc(${(sg.c1 - sg.c0 + 1) / 7 * 100}% - 6px);top:calc(var(--bar-top) + ${sg.ln} * var(--bar-h));background:${col}"
           title="${esc(eventShort(sg.ev) + ' (' + eventRangeLabel(sg.ev) + ')')}">${label}</div>`;
       });
@@ -387,6 +387,7 @@ const BigCal = {
     const boxTop = box.getBoundingClientRect().top + main.scrollTop;      // 스크롤 맨 위 기준 위치
     const fit = bottom - boxTop - $('.bc2-wds', box).offsetHeight - grip.offsetHeight - 3;
     box.style.setProperty('--wh', Math.max(minH, this.userH || fit) / weeks + 'px');
+    this.fitCells(box);
     let saved = 0;
     grip.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -403,6 +404,7 @@ const BigCal = {
         document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
         document.body.classList.remove('resizing');
         if (saved) this.userH = Math.round(saved);
+        this.fitCells(box);                    // 높이가 바뀌면 '+N' 다시 계산
       };
       document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
     });
@@ -427,6 +429,8 @@ const BigCal = {
         App.go('calendar', { month: nm.getFullYear() + '-' + pad(nm.getMonth() + 1) });
         return;
       }
+      const more = e.target.closest('[data-more]');
+      if (more) { this.dayPop(more.dataset.more); return; }
       const yp = e.target.closest('[data-yp]');
       if (yp) { YearPlan.edit(yp.dataset.yp, { year: +yp.dataset.ypyear }); return; }
       const ev = e.target.closest('[data-ev]');
@@ -439,6 +443,62 @@ const BigCal = {
       if (fi) { this.filters[fi.dataset.f] = fi.checked; App.go('calendar', { month: mKey }); }
     };
   },
+
+  /* 칸에 다 안 들어가는 일정 → 가리고 칸 아래에 '+N' (누르면 그날 전체 목록 창 dayPop)
+     · 하루 일정·연간 플랜 칩은 그 칸에서, 기간 띠는 걸친 칸 모두에서 하나로 센다
+     · 처음 그릴 때 · 달력 높이를 끌어서 바꾼 뒤 다시 계산 */
+  fitCells(box) {
+    const MORE = 21;                                    // '+N' 줄 높이
+    $$('.bc2-week', box).forEach(wk => {
+      $$('.bc-more', wk).forEach(x => x.remove());
+      $$('[data-ofh]', wk).forEach(x => { x.style.display = ''; x.removeAttribute('data-ofh'); });
+      const cells = $$('.bc2-cell', wk), bars = $$('.bc2-bar', wk);
+      const bottom = wk.getBoundingClientRect().bottom - 3, lim = bottom - MORE;
+      const inCol = (bar, i) => +bar.dataset.c0 <= i && +bar.dataset.c1 >= i;
+      const items = cells.map(c => $$('.bc2-items > *', c));
+      const over = cells.map((c, i) => items[i].some(x => x.getBoundingClientRect().bottom > bottom)
+        || bars.some(bar => inCol(bar, i) && bar.getBoundingClientRect().bottom > bottom));
+      const cnt = cells.map(() => 0), hide = new Set(), hideBar = new Set();
+      cells.forEach((c, i) => {                         // 넘치는 칸: '+N' 줄 자리까지 비움
+        if (!over[i]) return;
+        items[i].forEach(x => { if (x.getBoundingClientRect().bottom > lim) { hide.add(x); cnt[i]++; } });
+        bars.forEach(bar => { if (inCol(bar, i) && bar.getBoundingClientRect().bottom > lim) hideBar.add(bar); });
+      });
+      hideBar.forEach(bar => { hide.add(bar); for (let i = +bar.dataset.c0; i <= +bar.dataset.c1; i++) cnt[i]++; });
+      hide.forEach(x => { x.dataset.ofh = '1'; x.style.display = 'none'; });
+      cells.forEach((c, i) => {
+        if (cnt[i]) c.insertAdjacentHTML('beforeend', `<button type="button" class="bc-more" data-more="${c.dataset.date}" title="이 날 일정 모두 보기">+${cnt[i]}</button>`);
+      });
+    });
+  },
+  // 그날 일정 모두 (큰 달력에 켜 둔 종류만 · 기간 일정 포함 · 연간 플랜은 시작일) → 누르면 그 일정 창
+  dayPop(d) {
+    const f = this.filters, ORD = ['holiday', 'exam', 'pre', 'weekend', 'etc'];
+    const evs = Store.all('events').filter(ev => isYmd(ev.date) && f[evType(ev)] && eventDates(ev).includes(d))
+      .sort((a, b) => ORD.indexOf(evType(a)) - ORD.indexOf(evType(b)) || ko(a.start, b.start) || ko(eventShort(a), eventShort(b)));
+    const yps = f.plan && typeof YearPlan !== 'undefined' ? YearPlan.occurrences(d, d).filter(o => o.date === d) : [];
+    const evRow = (ev) => `<div class="list-item click" data-pev="${ev.id}"><span class="when">${isRange(ev) ? esc(eventRangeLabel(ev)) : (esc(eventTime(ev)) || '시간 없음')}</span>
+      <div class="what">${evTagHtml(ev)}<b>${esc(evText(ev))}</b>${isRange(ev) && ev.start ? ` <span class="small muted">${esc(eventTime(ev))}</span>` : ''}</div></div>`;
+    const ypRow = (o) => `<div class="list-item click" data-pyp="${o.p.id}" data-ypyear="${o.y}"><span class="when">${esc(YearPlan.rangeLabel(o))}</span>
+      <div class="what">${YearPlan.upBadge(o)} <b>${esc(o.p.text)}</b></div></div>`;
+    Modal.open({
+      title: `${fmtMD(d)} 일정 ${evs.length + yps.length}개`, size: 'sm', autofocus: false,
+      body: `<div class="list">${evs.map(evRow).join('')}${yps.map(ypRow).join('')}</div>`,
+      onMount: (b, m) => {
+        b.addEventListener('click', (e) => {
+          const r = e.target.closest('[data-pev]');
+          if (r) { m.close(); EventModal.open(r.dataset.pev); return; }
+          const y = e.target.closest('[data-pyp]');
+          if (y) { m.close(); YearPlan.edit(y.dataset.pyp, { year: +y.dataset.ypyear }); }
+        });
+      },
+      buttons: [
+        { text: '날짜 요약 보기', left: true, onClick: () => { App.pickDate(d); } },
+        { text: '+ 일정 추가', onClick: () => { EventModal.open(null, { date: d }); } },
+        { text: '닫기', cls: 'primary', primary: true },
+      ],
+    });
+  },
 };
 
 /* ---------- 날짜 요약: 다가오는 일정 카드 (목록 / 타임라인) ---------- */
@@ -446,6 +506,12 @@ const BigCal = {
   const st = document.createElement('style');
   st.textContent = `
 .up-card h2 { display: flex; align-items: center; gap: 0; }
+.bc2-cell { position: relative; }
+.bc2-cell .n { cursor: pointer; }
+.bc2-cell .n:hover { text-decoration: underline; text-underline-offset: 3px; }
+.bc-more { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; text-align: left;
+  font: inherit; font-size: 12.5px; font-weight: 800; color: var(--accent-ink); cursor: pointer; line-height: 18px; }
+.bc-more:hover { background: var(--accent-soft); }
 .up-tg { margin-left: auto; display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; letter-spacing: 0; }
 .up-tg button { border: 0; background: var(--surface); padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
 .up-tg button + button { border-left: 1px solid var(--line-strong); }
