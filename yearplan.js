@@ -54,13 +54,21 @@ const YearPlan = {
   dateOf(p, y) {
     const m = Math.min(12, Math.max(1, +p.month || 1)), last = new Date(y, m, 0).getDate();
     let d;
-    if (p.mode === 'week') {
-      const fm = (8 - new Date(y, m - 1, 1).getDay()) % 7 + 1;                 // 그 달 첫 월요일
-      const w = Math.min(5, Math.max(1, +p.week || 1));
-      d = w === 5 ? (fm + 28 <= last ? fm + 28 : fm + 21) : fm + (w - 1) * 7;  // 5 = 마지막 월요일
-    } else if (p.mode === 'part') d = (this.PARTS[p.part] || this.PARTS.early)[1];
+    if (p.mode === 'week') d = this.nthMon(y, m, Math.min(5, Math.max(1, +p.week || 1)));
+    else if (p.mode === 'part') d = (this.PARTS[p.part] || this.PARTS.early)[1];
     else d = Math.min(last, Math.max(1, +p.day || 1));
     return y + '-' + pad(m) + '-' + pad(d);
+  },
+  // 그 달 N번째 월요일 — 할일 반복(TodoX.match '매월 N번째 요일')과 같은 규칙
+  //   그 달 안에서 센다: 1~7일의 월요일 = 첫째, 8~14일 = 둘째 … / 5 = 마지막(말일 전 7일 안의 월요일)
+  //   달력의 '몇째 줄'로 세지 않으므로 1일과 지난달 말일이 같은 줄에 있어도 어긋나지 않는다
+  nthMon(y, m, wk) {
+    const last = new Date(y, m, 0).getDate();
+    for (let d = 1; d <= last; d++) {
+      if (new Date(y, m - 1, d).getDay() !== 1) continue;
+      if (wk === 5 ? d > last - 7 : Math.ceil(d / 7) === wk) return d;
+    }
+    return 1;
   },
   span(p) { return Math.max(1, Math.min(92, Math.round(+p.days || 1))); },
   skipped(p, y) { return !!p.off || (Array.isArray(p.skip) && p.skip.includes(y)); },
@@ -89,8 +97,13 @@ const YearPlan = {
     return `${m} ${+p.day || 1}일`;
   },
   rangeLabel(o) { return o.end > o.date ? fmtMD(o.date) + ' ~ ' + fmtMD(o.end) : fmtMD(o.date); },
-  // 연간 표의 주 칸 (1~5): N째 주 = N / 날짜 = 1~7일 첫째 칸, 8~14일 둘째 칸 …
-  col(p, y) { return p.mode === 'week' ? Math.min(5, Math.max(1, +p.week || 1)) : Math.min(5, Math.ceil(+this.dateOf(p, y).slice(8) / 7)); },
+  // 연간 표의 주 칸 (1~4주 + 마지막 주): N째 주 = N (마지막 = 5) / 날짜 = 1~7일 1주, 8~14일 2주, 15~21일 3주, 22~28일 4주, 29일~ 마지막 주
+  COLS: [['1주', '1~7일'], ['2주', '8~14일'], ['3주', '15~21일'], ['4주', '22~28일'], ['마지막 주', '말일 쪽']],
+  col(p, y) {
+    if (p.mode === 'week') return Math.min(5, Math.max(1, +p.week || 1));
+    const d = +this.dateOf(p, y).slice(8);
+    return d >= 29 ? 5 : Math.ceil(d / 7);
+  },
   // 그 해 할일 상태: done 완료 / made 할일에 들어감 / gone 만들었다가 지움 / '' 아직
   status(p, y) {
     const t = Store.get('todos', this.todoId(p.id, y));
@@ -255,11 +268,11 @@ const YearPlan = {
     const y = this.curYear(), cur = y === +todayStr().slice(0, 4);
     return `<div class="dnav dnav-m">
       <button type="button" class="dnav-arr" data-ypy="-1" title="이전 해" aria-label="이전 해">‹</button>
-      <span class="dnav-ttl" style="cursor:default">${y}년</span>
+      <button type="button" class="dnav-ttl yp-ytt" tabindex="-1">${y}년</button>
       <button type="button" class="dnav-arr" data-ypy="1" title="다음 해" aria-label="다음 해">›</button>
       <button type="button" class="dnav-now${cur ? ' is-cur' : ''}" data-ypy="0" ${cur ? 'disabled' : ''} title="올해로">올해</button></div>
       <button class="btn primary" data-a="ypadd">+ 플랜 추가</button>
-      <span class="grow"></span>${this.catList().map(c => `<span class="badge yp-badge" style="--c:${this.catColor(c)}">${esc(c)}</span>`).join(' ')}`;
+      <span class="yp-cats">${this.catList().map(c => `<span class="badge yp-badge" style="--c:${this.catColor(c)}">${esc(c)}</span>`).join('')}</span>`;
   },
   // 칩 안 글자: 내용 + 날짜 + 상태
   chipHtml(p, y, cut) {
@@ -270,15 +283,21 @@ const YearPlan = {
   },
   render(main) {
     const y = this.curYear(), today = todayStr(), ty = +today.slice(0, 4);
-    const nowM = y === ty ? +today.slice(5, 7) : 0, nowW = Math.min(5, Math.ceil(+today.slice(8) / 7));
+    const nowM = y === ty ? +today.slice(5, 7) : 0, nowD = +today.slice(8);
+    const nowW = nowD >= 29 ? 5 : Math.ceil(nowD / 7);
+    const keep = (() => { const w = $('.yp-wrap', main); return w ? w.scrollTop : 0; })();   // 다시 그릴 때 표 안 스크롤 위치 유지
     const plans = this.plans();
-    let h = `${BigCal.head(today.slice(0, 7))}<div class="yp-grid"><div class="yp-hrow"><span></span>${[1, 2, 3, 4, 5].map(w => `<span>${w}주</span>`).join('')}</div>`;
+    const hint = plans.length
+      ? `빈 칸을 누르면 그 달·주에 플랜 추가 · 칩을 누르면 수정 · 날짜 ${this.AHEAD}일 전에 할일로 자동 추가 &nbsp;<i class="yp-dot"></i>할일에 들어감 · ✓ 완료 · 흐린 칩 = 건너뜀/사용 안 함`
+      : '등록된 연간 플랜이 없습니다. “+ 플랜 추가”나 빈 칸을 눌러 해마다 반복되는 계획을 넣어 보세요.';
+    let h = `${BigCal.head(today.slice(0, 7))}<p class="yp-hint">${hint}</p>
+      <div class="yp-wrap"><div class="yp-hrow"><span></span>${this.COLS.map(([a, b]) => `<span><b>${a}</b><small>${b}</small></span>`).join('')}</div>`;
     for (let m = 1; m <= 12; m++) {
       // 이 달의 플랜 → 칸(주) 범위 · 줄(lane) 배정 (기간이 다음 달로 넘어가면 이 달 끝까지만 + →)
       const items = plans.filter(p => (+p.month || 1) === m).map(p => {
         const c0 = this.col(p, y), date = this.dateOf(p, y), end = addDaysStr(date, this.span(p) - 1);
-        const sameM = end.slice(0, 7) === date.slice(0, 7);
-        const c1 = sameM ? Math.max(c0, Math.min(5, Math.ceil(+end.slice(8) / 7))) : 5;
+        const sameM = end.slice(0, 7) === date.slice(0, 7), ed = +end.slice(8);
+        const c1 = sameM ? Math.max(c0, ed >= 29 ? 5 : Math.ceil(ed / 7)) : 5;
         return { p, c0, c1, cut: !sameM, date };
       }).sort((a, b) => a.c0 - b.c0 || b.c1 - a.c1 || ko(a.date, b.date) || ko(a.p.text, b.p.text));
       const lanes = [];
@@ -288,16 +307,27 @@ const YearPlan = {
         lanes[k] = it.c1; it.ln = k;
       });
       const L = Math.max(1, lanes.length);
-      h += `<div class="yp-row${m === nowM ? ' cur' : ''}" style="--ln:${L}"><span class="yp-m" style="grid-row:1 / span ${L}">${m}월</span>`;
+      h += `<div class="yp-row${m === nowM ? ' cur' : ''}" style="--ln:${L}"><span class="yp-m" style="grid-row:1 / span ${L}"><b>${m}</b>월</span>`;
       for (let w = 1; w <= 5; w++) {
-        h += `<span class="yp-cell${m === nowM && w === nowW ? ' now' : ''}" data-ypcell="${m}|${w}" style="grid-column:${w + 1};grid-row:1 / span ${L}" title="${m}월 ${w}주에 플랜 추가">${m === nowM && w === nowW ? '<em>이번 주</em>' : ''}</span>`;
+        const now = m === nowM && w === nowW;
+        h += `<span class="yp-cell${now ? ' now' : ''}" data-ypcell="${m}|${w}" style="grid-column:${w + 1};grid-row:1 / span ${L}" title="${m}월 ${this.COLS[w - 1][0]}에 플랜 추가">${now ? '<em>이번 주</em>' : ''}</span>`;
       }
       items.forEach(it => { h += `<span class="yp-slot" style="grid-column:${it.c0 + 1} / ${it.c1 + 2};grid-row:${it.ln + 1}">${this.chipHtml(it.p, y, it.cut)}</span>`; });
       h += '</div>';
     }
-    h += `</div><p class="small muted" style="margin:8px 2px 0">빈 칸을 누르면 그 달·주에 플랜을 추가합니다 · 칩을 누르면 수정 · 날짜 ${this.AHEAD}일 전에 할일로 자동 추가 (<i class="yp-dot"></i> 할일에 들어감 · ✓ 완료 · 흐린 칩 = 건너뜀/사용 안 함)</p>`;
-    if (!plans.length) h += '<div class="panel" style="margin-top:10px"><div class="empty">등록된 연간 플랜이 없습니다. “+ 플랜 추가”나 빈 칸을 눌러 해마다 반복되는 계획을 넣어 보세요.</div></div>';
+    h += '</div>';
     main.innerHTML = h;
+    // 높이: 표 끝이 왼쪽 아래 '동기화됨' 칸 윗선(맥주잔 아래 연한 선)에 맞게 (큰 달력 달 보기와 같은 계산)
+    //   달마다 칸 높이 = 남는 높이 ÷ 12 (최소 56px) / 한 달에 플랜이 많아 넘치면 표 안에서 스크롤
+    const wrap = $('.yp-wrap', main), sb = $('#sync-bar');
+    if (wrap && sb) {
+      const bottom = Math.min(sb.getBoundingClientRect().top, window.innerHeight - sb.offsetHeight);
+      const fit = Math.max(360, Math.floor(bottom - wrap.getBoundingClientRect().top - 3));
+      const hh = $('.yp-hrow', wrap).offsetHeight;
+      wrap.style.maxHeight = fit + 'px';
+      wrap.style.setProperty('--rowh', Math.max(56, Math.floor((fit - hh - 4) / 12) - 1) + 'px');
+      wrap.scrollTop = keep;
+    }
     main.onclick = (e) => {
       const mb = e.target.closest('[data-mode]'); if (mb) { BigCal.mode = mb.dataset.mode; App.go('calendar', {}); return; }
       const yb = e.target.closest('[data-ypy]');
@@ -344,25 +374,37 @@ const YearPlan = {
   st.textContent = `
 .badge.yp-badge { background: color-mix(in srgb, var(--c) 16%, var(--surface)); color: var(--c); }
 .yp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--accent)); margin-right: 4px; vertical-align: 1px; }
-.yp-grid { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
-.yp-hrow, .yp-row { display: grid; grid-template-columns: 56px repeat(5, minmax(0, 1fr)); }
-.yp-hrow span { padding: 6px 0; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); border-bottom: 1px solid var(--line-strong); }
-.yp-hrow span + span, .yp-cell { border-left: 1px solid var(--line); }
-.yp-row { grid-template-rows: repeat(var(--ln), minmax(30px, auto)); border-bottom: 1px solid var(--line); }
+.yp-cats { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.dnav > button.yp-ytt, .dnav > button.yp-ytt:hover { cursor: default; background: transparent; width: 104px; }
+.yp-hint { margin: -4px 2px 8px; font-size: 12.5px; color: var(--ink-mute); }
+/* 연간 표: 큰 달력 달 보기(.bc2)와 같은 틀 · 글자 */
+.yp-wrap { background: var(--surface); border: 2px solid var(--frame); border-radius: 12px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.yp-hrow, .yp-row { display: grid; grid-template-columns: 72px repeat(5, minmax(0, 1fr)); }
+.yp-hrow { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line-strong); }
+.yp-hrow span { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 9px 4px 8px; white-space: nowrap; }
+.yp-hrow span + span { border-left: 1px solid var(--line); }
+.yp-hrow b { font-size: 17px; font-weight: 800; color: var(--ink); }
+.yp-hrow small { font-size: 12px; font-weight: 600; color: var(--ink-mute); }
+.yp-row { min-height: var(--rowh, 64px); grid-template-rows: repeat(var(--ln), minmax(34px, auto)); border-bottom: 1px solid var(--line); }
 .yp-row:last-child { border-bottom: 0; }
-.yp-m { grid-column: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; font-weight: 700; font-size: 13.5px; color: var(--ink-soft); }
+.yp-m { grid-column: 1; display: flex; align-items: center; justify-content: center; gap: 1px; color: var(--ink-soft); font-size: 14px; font-weight: 700; }
+.yp-m b { font-size: 21px; font-weight: 800; color: var(--ink); line-height: 26px; }
 .yp-row.cur .yp-m { color: var(--accent-ink); }
-.yp-cell { cursor: pointer; position: relative; }
-.yp-cell:hover { background: var(--accent-soft); }
-.yp-cell.now { background: var(--warn-soft); }
-.yp-cell em { position: absolute; right: 4px; bottom: 2px; font-style: normal; font-size: 10.5px; color: var(--warn); font-weight: 700; pointer-events: none; }
-.yp-slot { z-index: 1; min-width: 0; padding: 3px 4px; pointer-events: none; display: flex; align-items: center; }
-.yp-chip { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 7px 3px 6px; border-left: 4px solid var(--c); border-radius: 4px;
-  background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--ink); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.yp-row.cur .yp-m b { color: var(--accent-ink); }
+.yp-row.cur { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.yp-cell { border-left: 1px solid var(--line); cursor: pointer; position: relative; }
+.yp-cell:hover { background: var(--tint-2); }
+.yp-row.cur .yp-cell:hover { background: var(--accent-soft); }
+.yp-cell.now { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-line); }
+.yp-cell em { position: absolute; right: 6px; bottom: 4px; font-style: normal; font-size: 11.5px; font-weight: 800; color: var(--accent-ink); pointer-events: none; }
+.yp-slot { z-index: 1; min-width: 0; padding: 3px 5px; pointer-events: none; display: flex; align-items: center; }
+/* 칩: 큰 달력 하루 일정(.bc-item)과 같은 모양 — 왼쪽 색 띠 + 연한 바탕 + 진한 굵은 글씨 */
+.yp-chip { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 4px 8px 4px 7px; border-left: 4px solid var(--c); border-radius: 4px;
+  background: color-mix(in srgb, var(--c) 15%, var(--surface)); color: color-mix(in srgb, var(--c) 55%, #10202E); font-size: 13px; white-space: nowrap; overflow: hidden; }
 .yp-chip b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.yp-chip small { flex: none; color: var(--ink-mute); font-size: 11px; }
-.yp-chip:hover { background: color-mix(in srgb, var(--c) 26%, var(--surface)); }
-.yp-chip.done b { color: var(--ink-soft); }
+.yp-chip small { flex: none; font-size: 11.5px; font-weight: 600; opacity: .7; }
+.yp-chip:hover { background: color-mix(in srgb, var(--c) 25%, var(--surface)); }
+.yp-chip.done b { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .75; }
 .yp-chip.off { opacity: .45; border-left-style: dashed; }
 .bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); border-left: 3px dashed var(--c); border-radius: 4px; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
 .bc2 .bc2-items .bc-item.yp-cal:hover { background: color-mix(in srgb, var(--c) 14%, var(--surface)); opacity: 1; }
