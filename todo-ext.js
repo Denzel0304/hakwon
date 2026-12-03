@@ -375,7 +375,7 @@ const TodoX = {
       <span class="tx-imp ${it.repeat ? 'rep' : 'imp-' + it.importance}"></span>
       <button type="button" class="tx-ck${it.done ? ' on' : ''}" data-tck aria-label="${it.done ? '완료 취소' : '완료'}"></button>
       <div class="tx-body">
-        <div class="tx-title">${it.repeat ? '<span class="tx-star">★</span>' : ''}${it.time ? `<span class="tx-time">🕒[${esc(this.timeLabel(it.time))}]</span> ` : ''}${prog ? `<span class="tx-cl">☑ (${prog.done}/${prog.total})</span> ` : ''}${esc(it.text)}</div>
+        <div class="tx-title">${it.repeat ? '<span class="tx-star">★</span>' : ''}${base.rec && base.rec.ypKey ? '<span class="tx-time tx-yp">[연간]</span> ' : ''}${it.time ? `<span class="tx-time">🕒[${esc(this.timeLabel(it.time))}]</span> ` : ''}${prog ? `<span class="tx-cl">☑ (${prog.done}/${prog.total})</span> ` : ''}${esc(it.text)}</div>
         ${it.memo ? `<div class="tx-memo">${esc(this.memoLine(it.memo))}</div>` : ''}
         ${meta.length ? `<div class="tx-meta">${meta.join('')}</div>` : ''}
       </div>

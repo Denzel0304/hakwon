@@ -15,7 +15,8 @@
    분류 meta: id 'YPCAT', { kind:'ypcat', list:[직접 입력한 분류…] } — 직접 입력한 분류는 다음부터 목록에 나온다
    할일 자동 생성 (sync · Makeups.retSync에서 함께 실행 = 처음 열 때 · 날짜가 바뀔 때 + 플랜을 저장·삭제할 때):
      · 그 해 시작일이 오늘 ~ 60일 뒤 안에 들어오면 할일을 만든다: todos id TDY_플랜ID_연도 (여러 기기에서 같은 id → 중복 없음)
-     · 만든 기록 meta: id YPM_플랜ID_연도 { kind:'yplan_todo', planId, year, date, text } — 할일을 직접 지워도 다시 만들지 않음
+     · 만든 기록 meta: id YPM_플랜ID_연도 { kind:'yplan_todo', planId, year, date, text, imp } — 할일을 직접 지워도 다시 만들지 않음
+     · 중요도: 플랜의 '할일 상세' 중요도, 없으면 높음(3). 할일 목록에서는 내용 앞에 [연간] 표시 (todo-ext.js · ypKey)
      · 플랜의 시기·내용을 고치면 아직 안 한 할일도 따라감 (할일의 날짜·내용을 직접 바꾼 것은 그대로)
      · 플랜 삭제 · 사용 안 함 · 그 해 건너뛰기 → 아직 안 한(오늘 이후) 할일 삭제 (완료한 것·지난 것은 남김)
    ========================================================= */
@@ -139,10 +140,11 @@ const YearPlan = {
         const mid = this.markId(p.id, y), tid = this.todoId(p.id, y), meta = Store.get('meta', mid), text = (p.text || '').trim();
         if (!meta) {
           if (o.date < today || o.date > lim) return;
-          Store.put('meta', { id: mid, kind: 'yplan_todo', planId: p.id, year: y, date: o.date, text, createdAt: iso });
+          Store.put('meta', { id: mid, kind: 'yplan_todo', planId: p.id, year: y, date: o.date, text, imp: 1, createdAt: iso });
           if (!Store.get('todos', tid)) {
             const det = TodoX.detailVals(p);
             det.checklist = det.checklist.map(x => ({ t: x.t, d: false }));
+            det.importance = det.importance || 3;                       // 중요도 기본 = 높음
             Store.put('todos', Object.assign({ id: tid, lessonId: '', classId: '', date: o.date, text, done: false, createdAt: iso,
               order: TodoX.maxOrder(o.date) + 1, doneAt: '', remindDone: false, ypKey: p.id + '_' + y }, det));
             add++;
@@ -150,16 +152,21 @@ const YearPlan = {
           return;
         }
         // 플랜을 고쳤을 때: 아직 안 한 할일 따라가기 (할일의 날짜·내용을 직접 바꾼 것은 그대로)
-        const t = Store.get('todos', tid);
+        const t = Store.get('todos', tid), tp = {}, mp = {};
+        // 중요도가 없던 때 만든 할일: 아직 안 했으면 한 번만 높음으로 (기록 imp로 다시 하지 않음)
+        if (!meta.imp) {
+          mp.imp = 1;
+          if (t && !t.done && !(+t.importance)) { Store.put('todos', Object.assign({}, t, { importance: 3 })); chg++; }
+          Store.put('meta', Object.assign({}, meta, mp));
+        }
         if (!t || t.done || t.date < today) return;
-        const tp = {}, mp = {};
         if (o.date !== meta.date && t.date === meta.date && o.date >= today) {
           Object.assign(tp, { date: o.date, order: TodoX.maxOrder(o.date) + 1, remindDone: false });
           mp.date = o.date;
         }
         if (text !== meta.text && t.text === meta.text) { tp.text = text; mp.text = text; }
-        if (Object.keys(tp).length) { Store.put('todos', Object.assign({}, t, tp)); chg++; }
-        if (Object.keys(mp).length) Store.put('meta', Object.assign({}, meta, mp));
+        if (Object.keys(tp).length) { Store.put('todos', Object.assign({}, Store.get('todos', tid), tp)); chg++; }
+        if (Object.keys(mp).length) Store.put('meta', Object.assign({}, Store.get('meta', mid), mp));
       });
     });
     if (add) toast(`연간 플랜 할일 ${add}개를 추가했습니다`);
@@ -172,7 +179,7 @@ const YearPlan = {
     const p0 = id ? Store.get('meta', id) : null;
     if (id && !(p0 && p0.kind === 'yplan')) { toast('삭제된 플랜입니다'); return; }
     const ty = +todayStr().slice(0, 4), cy = +preset.year || this.curYear();
-    const v = Object.assign({ text: '', cat: '', month: preset.month || new Date().getMonth() + 1, mode: preset.mode || 'week', day: 1,
+    const v = Object.assign({ text: '', cat: '', importance: 3, month: preset.month || new Date().getMonth() + 1, mode: preset.mode || 'week', day: 1,
       week: preset.week || 1, part: 'early', days: 1, off: false, skip: [] }, p0 || {});
     let det = TodoX.detailVals(v);
     // 플랜 메모(note)는 할일 메모(memo)와 별개 — 잠시 메모 칸이 할일 메모와 같았던 때 저장한 플랜은 그 메모를 플랜 메모 칸에 보여 준다 (할일 메모는 그대로)
