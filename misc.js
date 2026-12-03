@@ -239,7 +239,7 @@ const Counsels = {
   // list: 날짜 오름차순 상담 · v: 저장 창 조건 · cls/sts: 창에 보인 반·학생 순서
   pdf(list, v, cls, sts) {
     const today = todayStr(), enr = this.enrMap();
-    const txt = (s) => esc(stripZws(String(s || '')).replace(/\s+$/, ''));
+    const txt = (s) => stripZws(String(s || '')).replace(/\s+$/, '');   // 날 글 (줄에 넣을 때 esc)
     const ymdDot = (s) => fmtDate(s, false);
     const ym = (s) => isYmd(s) ? `${+s.slice(0, 4)}년 ${+s.slice(5, 7)}월` : '날짜 없음';
     // 기간 표시
@@ -252,11 +252,14 @@ const Counsels = {
     if (v.tgt === 'cls') tgt = cls.filter(c => v.cls.includes(c.id)).map(c => esc(c.name)).join(', ');
     else if (v.tgt === 'st') { const ns = sts.filter(s => v.sids.includes(s.id)).map(s => esc(s.name)); tgt = ns.length > 8 ? ns.slice(0, 8).join(', ') + ` 외 ${ns.length - 8}명` : ns.join(', '); }
     const sub = `기간 <b>${per}</b><span class="sep">|</span>대상 <b>${tgt}</b>${v.q ? `<span class="sep">|</span>검색어 <b>‘${esc(v.q)}’</b>` : ''}`;
-    const dCell = (c) => `<td class="d">${isYmd(c.date) ? `${ymdDot(c.date)}<small>${DOW[dowOf(c.date)]}요일</small>` : '-'}</td>`;
+    // 쪽 나누기용 묶음: secs = [{ cls(표 class), head(cont) → colgroup+thead, mark(이름) — 학생별만, rows: [{ text, build(cont, text) }] }]
+    //   build(cont, text): 상담 한 건의 줄 (text = 이 쪽에 들어갈 내용 · cont = 앞 쪽에서 이어지는 부분)
+    const ctTag = '<small class="ct">이어서</small>';
+    const dCell = (c, cont) => `<td class="d">${isYmd(c.date) ? `${ymdDot(c.date)}<small>${DOW[dowOf(c.date)]}요일</small>` : '-'}${cont ? ctTag : ''}</td>`;
     const clsTxt = (cs) => cs.map(c => `<span class="cl"><span class="dot" style="background:${Classes.colorOf(c)}"></span>${esc(c.name)}</span>`).join(' ');
-    let body = '';
+    const secs = [];
     if (v.sort === 'st') {
-      // 학생별: 학생 화면 순서 (삭제된 학생은 맨 뒤) · 학생마다 표 하나, 쪽이 넘어가면 학생 머리가 다시 나옴
+      // 학생별: 학생 화면 순서 (삭제된 학생은 맨 뒤) · 학생마다 표 하나
       const order = {};
       sts.forEach((s, i) => { order[s.id] = i; });
       const g = new Map();
@@ -264,21 +267,30 @@ const Counsels = {
       [...g.keys()].sort((a, b) => (a in order ? order[a] : 1e9) - (b in order ? order[b] : 1e9)).forEach(sid => {
         const s = Store.get('students', sid), items = g.get(sid);
         const cs = this.clsAt(enr, sid, today).length ? this.clsAt(enr, sid, today) : this.clsAt(enr, sid, items[items.length - 1].date);
-        body += `<table class="st"><colgroup><col class="c-d"><col></colgroup><thead><tr><th colspan="2" class="ttl">
-          <b>${s ? esc(s.name) : '(삭제된 학생)'}</b>${s ? `<span class="tag">${esc(stTag(s))}</span>` : ''}${s && s.status && s.status !== 'active' ? `<span class="tag">· ${esc(Students.statusText(s))}</span>` : ''}${cs.length ? `<span class="cls">${clsTxt(cs)}</span>` : ''}<span class="n">${items.length}건</span></th></tr>
-          <tr><th>날짜</th><th>상담 내용</th></tr></thead><tbody>${items.map(c => `<tr>${dCell(c)}<td class="c">${txt(c.content)}</td></tr>`).join('')}</tbody></table>`;
+        const nm = s ? esc(s.name) : '(삭제된 학생)';
+        secs.push({
+          cls: 'st', mark: nm,
+          head: (cont) => `<colgroup><col class="c-d"><col></colgroup><thead><tr><th colspan="2" class="ttl">
+            <b>${nm}</b>${s ? `<span class="tag">${esc(stTag(s))}</span>` : ''}${s && s.status && s.status !== 'active' ? `<span class="tag">· ${esc(Students.statusText(s))}</span>` : ''}${cs.length ? `<span class="cls">${clsTxt(cs)}</span>` : ''}${cont ? '<span class="ctt">앞 쪽에서 이어짐</span>' : ''}<span class="n">${items.length}건</span></th></tr>
+            <tr><th>날짜</th><th>상담 내용</th></tr></thead>`,
+          rows: items.map(c => ({ text: txt(c.content), build: (cont, t) => `<tr>${dCell(c, cont)}<td class="c">${esc(t)}</td></tr>` })),
+        });
       });
     } else {
-      // 날짜순: 여러 달이면 달마다 구분 줄
+      // 날짜순: 여러 달이면 달마다 구분 줄 (구분 줄은 그 달 첫 상담과 붙어 다님)
       const multi = new Set(list.map(c => String(c.date || '').slice(0, 7))).size > 1;
-      let cur = null, trs = '';
-      list.forEach(c => {
-        const m = String(c.date || '').slice(0, 7);
-        if (multi && m !== cur) { cur = m; trs += `<tr class="mon"><td colspan="3">${ym(c.date)}</td></tr>`; }
-        const s = Store.get('students', c.studentId), cs = this.clsAt(enr, c.studentId, c.date);
-        trs += `<tr>${dCell(c)}<td class="s"><b>${s ? esc(s.name) : '(삭제된 학생)'}</b>${s ? `<small>${esc(stTag(s))}</small>` : ''}${cs.length ? `<small class="cls">${clsTxt(cs)}</small>` : ''}</td><td class="c">${txt(c.content)}</td></tr>`;
+      let cur = null;
+      secs.push({
+        cls: 'dt', mark: '',
+        head: () => '<colgroup><col class="c-d"><col class="c-s"><col></colgroup><thead><tr><th>날짜</th><th>학생</th><th>상담 내용</th></tr></thead>',
+        rows: list.map(c => {
+          const m = String(c.date || '').slice(0, 7), mon = multi && m !== cur;
+          if (mon) cur = m;
+          const s = Store.get('students', c.studentId), cs = this.clsAt(enr, c.studentId, c.date);
+          const stu = `<td class="s"><b>${s ? esc(s.name) : '(삭제된 학생)'}</b>${s ? `<small>${esc(stTag(s))}</small>` : ''}${cs.length ? `<small class="cls">${clsTxt(cs)}</small>` : ''}</td>`;
+          return { text: txt(c.content), build: (cont, t) => `${mon && !cont ? `<tr class="mon"><td colspan="3">${ym(c.date)}</td></tr>` : ''}<tr>${dCell(c, cont)}${stu}<td class="c">${esc(t)}</td></tr>` };
+        }),
       });
-      body = `<table class="dt"><colgroup><col class="c-d"><col class="c-s"><col></colgroup><thead><tr><th>날짜</th><th>학생</th><th>상담 내용</th></tr></thead><tbody>${trs}</tbody></table>`;
     }
     const title = `상담기록_${v.from || '처음'}~${v.to || today}`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
@@ -307,20 +319,103 @@ const Counsels = {
       th.ttl .n { float: right; font-weight: normal; color: #555; font-size: 8pt; }
       .cl { white-space: nowrap; }
       .dot { display: inline-block; width: 6pt; height: 6pt; border-radius: 50%; margin-right: 2pt; vertical-align: 0; }
-    </style></head><body><h1>상담 기록<small>출력일 ${today}</small></h1><div class="sub">${sub}</div>${body}</body></html>`;
+      .pg { width: 190mm; break-after: page; page-break-after: always; }
+      .pg:last-child { break-after: auto; page-break-after: auto; }
+      td.d small.ct { display: inline-block; margin-top: 1mm; padding: 0 1.5mm; border-radius: 1mm; background: #fff3d6; color: #8a5a00; font-size: 7pt; }
+      th.ttl .ctt { font-weight: normal; font-size: 7.5pt; color: #8a5a00; background: #fff3d6; border-radius: 1mm; padding: 0.3mm 1.5mm; margin-left: 6pt; }
+      tr.cont td { border: 0; padding: 1.2mm 1mm 0; text-align: right; font-size: 8pt; color: #8a5a00; background: none; }
+    </style></head><body><div id="pages"></div></body></html>`;
     const fr = document.createElement('iframe');
-    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:1200px;border:0;opacity:0;pointer-events:none';   // 쪽 나누기 때 높이를 재야 해서 화면 밖에 실제 크기로
     document.body.appendChild(fr);
     const doc = fr.contentDocument;
     doc.open(); doc.write(html); doc.close();
     const tt = document.title;
     setTimeout(() => {
+      try { this.paginate(doc, secs, `<h1>상담 기록<small>출력일 ${today}</small></h1><div class="sub">${sub}</div>`); }
+      catch (e) { console.warn('[mg77] 상담 PDF 쪽 나누기 실패', e); }
       document.title = title;                 // 저장 파일 이름
       try { fr.contentWindow.focus(); fr.contentWindow.print(); } finally {
         document.title = tt;
         setTimeout(() => fr.remove(), 1000);
       }
     }, 300);
+  },
+
+  /* A4 쪽 나누기 (인쇄 전에 실제 높이를 재서 직접 나눔)
+     · 상담 한 건이 쪽 끝에 걸리면 들어가는 만큼 적고 아래에 '다음 쪽에 이어집니다', 다음 쪽 첫 줄에 날짜·(이름) + '이어서'
+     · 학생별: 학생 묶음이 다음 쪽으로 넘어가면 그 쪽 끝에 '○○ 학생 상담이 다음 쪽에 이어집니다', 다음 쪽 머리에 이름 + '앞 쪽에서 이어짐'
+     · 학생 머리(이름)만 쪽 끝에 홀로 남지 않게 — 상담이 한 줄도 안 들어가면 머리째 다음 쪽으로 */
+  paginate(doc, secs, top) {
+    const root = doc.getElementById('pages');
+    const probe = doc.createElement('div'); probe.style.height = '100mm'; root.appendChild(probe);
+    const mm = probe.getBoundingClientRect().height / 100; probe.remove();
+    const LIM = 269 * mm;                 // A4 297mm - 위아래 여백 24mm - 여유 4mm
+    const MIN = 20;                       // 이보다 적게 들어가면 자르지 않고 다음 쪽으로
+    let pg, inner, tb = null, pgRows = 0, first = true;
+    const newPage = () => {
+      pg = doc.createElement('div'); pg.className = 'pg';
+      inner = doc.createElement('div'); pg.appendChild(inner); root.appendChild(pg);
+      if (first) { inner.innerHTML = top; first = false; }
+      tb = null; pgRows = 0;
+    };
+    const add = (html) => { const t = doc.createElement('tbody'); t.innerHTML = html; const ns = [...t.children]; ns.forEach(n => tb.appendChild(n)); return ns; };
+    const drop = (ns) => ns.forEach(n => n.remove());
+    const markHtml = (sec, split) => `<tr class="cont"><td colspan="${sec.cls === 'st' ? 2 : 3}">▶ ${sec.mark ? sec.mark + ' 학생 상담이' : '이 상담은'} 다음 쪽에 이어집니다</td></tr>`;
+    // 쪽 끝 표시 한 줄의 높이 (자를 때 자리를 남겨 둠)
+    newPage();
+    const tmp = doc.createElement('table'); tmp.innerHTML = '<tbody></tbody>'; inner.appendChild(tmp); tb = tmp.tBodies[0];
+    add(markHtml(secs[0] || { cls: 'st', mark: '' }, true));
+    const markH = tmp.getBoundingClientRect().height; tmp.remove(); tb = null;
+    const fits = (reserve) => inner.getBoundingClientRect().height + (reserve ? markH : 0) <= LIM;
+    const openTable = (sec, cont) => {
+      const t = doc.createElement('table'); t.className = sec.cls;
+      t.innerHTML = sec.head(cont) + '<tbody></tbody>';
+      inner.appendChild(t); tb = t.tBodies[0];
+    };
+    // 이 쪽에 들어가는 가장 긴 앞부분 (줄바꿈 · 띄어쓰기에서 끊음) — 0이면 못 자름
+    const cutAt = (r, cont, text) => {
+      let lo = 0, hi = text.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        const ns = add(r.build(cont, text.slice(0, mid)));
+        const ok = fits(true); drop(ns);
+        if (ok) lo = mid; else hi = mid - 1;
+      }
+      if (lo >= text.length || lo < MIN) return 0;
+      const nl = text.lastIndexOf('\n', lo), sp = text.lastIndexOf(' ', lo);
+      let n = lo;
+      if (nl >= MIN && nl > lo - 120) n = nl; else if (sp >= MIN && sp > lo - 25) n = sp;
+      return n;
+    };
+    secs.forEach(sec => {
+      let shown = 0;                       // 이 묶음에서 이미 찍은 줄 수 (머리의 '앞 쪽에서 이어짐')
+      tb = null;
+      sec.rows.forEach((r, ri) => {
+        const more = !!sec.mark && ri < sec.rows.length - 1;   // 학생 묶음이 더 남음 → 쪽 끝 표시 자리 남김
+        let text = r.text, cont = false;
+        for (let guard = 0; guard < 500; guard++) {
+          if (!tb) openTable(sec, shown > 0);
+          const ns = add(r.build(cont, text));
+          if (fits(more)) { pgRows++; shown++; break; }
+          drop(ns);
+          const n = cutAt(r, cont, text);
+          if (n) {                          // 들어가는 만큼 적고 다음 쪽에 이어서
+            add(r.build(cont, text.slice(0, n)));
+            add(markHtml(sec, true));
+            text = text.slice(n).replace(/^\s+/, '');
+            cont = true; shown++;
+            newPage();
+            continue;
+          }
+          if (!pgRows) { add(r.build(cont, text)); pgRows++; shown++; break; }   // 빈 쪽에도 못 자르는 경우 (생기지 않음) — 그대로 둠
+          // 한 줄도 안 들어감 → 다음 쪽으로 (머리만 남으면 머리째)
+          if (!tb.rows.length) tb.parentNode.remove();
+          else if (sec.mark) add(markHtml(sec, false));
+          newPage();
+        }
+      });
+    });
   },
 
   openModal(id, preset = {}, after) {
