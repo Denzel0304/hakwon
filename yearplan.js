@@ -423,8 +423,12 @@ const YearPlan = {
 .yp-chip small { flex: none; font-size: 11.5px; font-weight: 600; opacity: .7; }
 .yp-chip:hover { background: color-mix(in srgb, var(--c) 25%, var(--surface)); }
 .yp-chip.done b { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .75; }
-.yp-chip.off { opacity: .45; border-left-style: dashed; }
-.bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); border-left: 3px dashed var(--c); border-radius: 4px; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
+.yp-chip.off { opacity: .45; position: relative; border-left: 0; padding-left: 11px; border-radius: 0 4px 4px 0; }
+/* 점선 띠: 테두리(border dashed)는 둥근 모서리에서 휘어 보이므로, 곧은 띠를 따로 그린다 */
+.yp-chip.off::before, .bc-item.yp-cal::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+  background: repeating-linear-gradient(to bottom, var(--c) 0 4px, transparent 4px 7px); }
+.bc2 .bc2-items .bc-item.yp-cal, .bc-item.yp-cal { --c: var(--ink-soft); position: relative; border-left: 0; padding-left: 10px; border-radius: 0 4px 4px 0; background: transparent; color: var(--ink-soft); font-weight: 600; opacity: .85; }
+.bc-item.yp-cal::before { width: 3px; }
 .yp-tag { color: var(--accent-ink); font-weight: 800; white-space: nowrap; }   /* 할일 목록의 [연간]과 같은 색 */
 .m-ev > .yp-tag { flex: none; margin-top: 1px; }
 .bc2 .bc2-items .bc-item.yp-cal:hover { background: color-mix(in srgb, var(--c) 14%, var(--surface)); opacity: 1; }
