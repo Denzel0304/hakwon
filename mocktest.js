@@ -1,6 +1,7 @@
 /* =========================================================
    mocktest.js — 변형 문제 › 변형문제 탭 › 모의 시험 (학교 기출과 비슷한 모의 시험지 조합)
    · 문항은 Banks(banks.js)가 모은 것 (은행 + 삽입·순서, 이 PC). 은행 파일은 고치지 않고 유형·원문/변형 표시만 보고 조합한다
+     모의고사 회차와 교과서 과(2026-12-05 추가, 지문 = 본문)를 한 범위에 섞어 고를 수 있음 — 규칙은 같음
    · 학교 틀 (동기화 저장, meta): id 'MXT_'+학교·학년(예: '주성고 고2'), { kind:'mxtpl', school, counts:{ 유형: 문항 수 }, updatedAt }
        틀이 없는 학교·학년은 기본 틀(22문항)로 시작 → 숫자를 고치고 "이 학교·학년 틀로 저장" (있으면 덮어씀)
        출제 기록도 학교·학년별
@@ -48,7 +49,7 @@ const MockTest = {
   schools() {
     const set = new Set();
     Store.where('meta', r => r.kind === 'mxtpl' || r.kind === 'mxhist').forEach(r => r.school && set.add(r.school));
-    Banks.examList().forEach(e => set.add(this.keyOf(e)));
+    Banks.examListBk().forEach(e => set.add(this.keyOf(e)));
     return [...set].filter(Boolean).sort(ko);
   },
   hist(school) { return Store.where('meta', r => r.kind === 'mxhist' && r.school === school).sort((a, b) => String(b.at).localeCompare(String(a.at))); },
@@ -231,7 +232,7 @@ const MockTest = {
     }
     const got = {};
     picked.forEach(x => { got[x.type] = (got[x.type] || 0) + 1; });
-    const doubles = ps.filter(p => p.got.length > 1).map(p => `${NP.shortName(p.m)} ${p.num}번 (${p.got.map(t => Banks.tName(t)).join(' + ')})`);
+    const doubles = ps.filter(p => p.got.length > 1).map(p => `${Banks.gShort(p.m)} ${Banks.numLabel(p.m, p.num)} (${p.got.map(t => Banks.tName(t)).join(' + ')})`);
     const sr = this.scoreItems(picked, this.pts, this.seed);
     this._last = { items: picked, target, got, doubles, nPass: ps.length, short: this.total(target) - picked.length, reused, nVar: picked.filter(x => x.v !== 'orig').length, ansCnt, overlapLeft,
                    scores: sr.scores, ptErr: sr.err, ptTotal: this.pts };
@@ -284,7 +285,7 @@ const MockTest = {
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         <div class="pr-sec"><h2>시험 범위</h2>
-          <div style="margin-bottom:6px" data-mxexamw>${Banks.examSelHtml(this.examId).replace('data-bkexam', 'data-mxexam')}</div>
+          <div style="margin-bottom:6px" data-mxexamw>${Banks.examSelHtml(this.examId, Banks.examListBk()).replace('data-bkexam', 'data-mxexam')}</div>
           <div class="wx-psbtn"><button type="button" class="btn sm" data-mxa="all">전체 선택</button><button type="button" class="btn sm" data-mxa="none">선택 해제</button></div>
           <div class="wx-pslist" data-mxsel>${this.selHtml()}</div>
           <p class="pr-hint mx-cap" data-mxcap>${this.capHtml()}</p></div>
@@ -390,8 +391,8 @@ const MockTest = {
       const nums = [...new Set(its.map(x => x.num))].sort((a, b) => Banks.numKey(a) - Banks.numKey(b));
       const on = nums.filter(n => this.sel.has(m.id + '|' + n)).length;
       return `<div class="wx-psm"><label class="chk wx-psmh"><input type="checkbox" data-mxsm="${m.id}" ${on === nums.length ? 'checked' : ''}${on && on < nums.length ? ' data-indet' : ''}>
-        <span class="np-tag mock">${MAT_TYPE.mock}</span><b>${esc(NP.matName(m))}</b></label>
-        <div class="np-chips">${nums.map(n => `<button type="button" class="np-c sm ${this.sel.has(m.id + '|' + n) ? 'on' : ''}" data-mxg="${esc(m.id + '|' + n)}">${esc(n)}번</button>`).join('')}</div></div>`;
+        <span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b>${esc(Banks.gName(m))}</b></label>
+        <div class="np-chips">${nums.map(n => `<button type="button" class="np-c sm ${this.sel.has(m.id + '|' + n) ? 'on' : ''}" data-mxg="${esc(m.id + '|' + n)}">${esc(Banks.numLabel(m, n))}</button>`).join('')}</div></div>`;
     }).join('');
   },
   schoolOpts() {

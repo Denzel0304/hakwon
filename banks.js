@@ -6,8 +6,16 @@
                              → 은행 속 삽입·순서 문항은 올리지 않음 (삽입·순서는 아래 파일로 따로 올린 것을 씀)
        mg77-insert-v1 / mg77-order-v1 : 삽입·순서 문제 → inserts.js · orders.js 의 올리기 그대로, 저장도 이 PC (2026-11-28, 예전 동기화 저장분은 migrate() 가 한 번 옮김)
      모두 위에서 고른 모의고사 교재에 붙는다 (파일 속 연도·월은 확인 창에 보여 주기만 함)
-   · 은행 기록: { key: 교재id|파일종류, matId, kind(파일 type), title, n, at, items:[문항 (인쇄에 쓰는 칸만)] }
-     삽입·순서 기록: { key: 교재id|#insert · 교재id|#order, matId, kind:'#insert'|'#order', at, recs:[지문마다] }
+   · 교과서 (2026-12-05 추가): 시험 교재(type 'text')의 단위(과) 하나가 모의고사 회차 하나와 같은 자리
+       붙는 곳 id = 교재id + '.' + 단위id (grp() · textGrp() 가 만드는 가상 기록, 따로 저장하지 않음) → 아래 '교재id' 자리에 그대로 들어감
+       지문 번호 = 본문 ❶~ (파일 num '1'~) → 화면·종이에는 '본문1'. 출처 = '능률(오) 고2 1과 · 본문3'
+       파일 exam 의 교과서 표시 { src:'text', book, unit:'1과' } (textbook-variant 스킬 tb_mark.py 가 붙임)
+         → 모의고사 회차에는 올리지 못함 · 고른 과와 unit 이 다르면 같은 교과서의 맞는 과로 바꿔 올림 (없으면 경고)
+         → 표시 없는 파일도 교과서 과에 올릴 수는 있음 (경고)
+       교과서 기록에는 파일의 exam 을 같이 둠 (내려받기 때 그대로 되돌려 줌)
+       학교 시험 범위의 교과서 과 → 그 과의 본문 전체 (과 메모는 보지 않음)
+   · 은행 기록: { key: 교재id|파일종류, matId, kind(파일 type), title, n, at, items:[문항 (인쇄에 쓰는 칸만)] (+ 교과서: exam) }
+     삽입·순서 기록: { key: 교재id|#insert · 교재id|#order, matId, kind:'#insert'|'#order', at, recs:[지문마다] (+ 교과서: exam) }
        같은 교재에 같은 종류 파일을 다시 올리면 바뀜
    · 내려받기: 회차 하나 / 모든 회차를 zip 하나로 (은행 json · 삽입 json · 순서 json) → 그대로 다시 올릴 수 있음 (다른 PC로 옮길 때)
    · 인쇄 (이 탭의 인쇄 창): 범위(회차별 지문) · 유형(16개, 하나씩) · 지문(원문/변형 약·중·강) · 개수 · 배열
@@ -62,6 +70,40 @@ const Banks = {
   kindName(k) { return this.KIND_NAME[k] || k; },
   numKey(n) { return parseInt(n, 10) || 0; },
 
+  /* ---------- 문제를 붙이는 곳: 모의고사 회차 (교재 그대로) · 교과서 과 (교재id.단위id 가상 기록) ---------- */
+  GSEP: '.',
+  grp(id) {
+    id = String(id || '');
+    const i = id.indexOf(this.GSEP);
+    if (i < 0) { const m = NP.mat(id); return m && m.type === 'mock' ? m : null; }
+    const mat = NP.mat(id.slice(0, i)), uid = id.slice(i + 1);
+    if (!mat || mat.type !== 'text') return null;
+    const unit = (mat.units || []).find(u => u.id === uid);
+    return unit ? this.textGrp(mat, unit) : null;
+  },
+  textGrp(mat, unit) { return { id: mat.id + this.GSEP + unit.id, type: 'text', isText: true, mat, unit, matId: mat.id, unitId: unit.id }; },
+  textMats() { return NP.sortMats(NP.examMats().filter(m => m.type === 'text' && (m.units || []).length)); },
+  groups() { return this.mockMats().concat(...this.textMats().map(m => m.units.map(u => this.textGrp(m, u)))); },
+  gName(g) { return g.isText ? `${g.mat.name} · ${g.unit.name}` : NP.matName(g); },
+  gShort(g) { return g.isText ? `${g.mat.name} ${g.unit.name}` : NP.shortName(g); },
+  gWord(g) { return g && g.isText ? '과' : '회차'; },
+  numLabel(g, n) { return g && g.isText ? `본문${n}` : `${n}번`; },
+  // 과 이름이 같은지 ('1과' = '1 과' = 'Lesson 1', 'Special Lesson' 은 글자가 같을 때만)
+  sameUnit(a, b) {
+    const n = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+    if (n(a) === n(b)) return true;
+    const d = (s) => { const x = n(s).match(/\d+/); return x ? +x[0] : null; };
+    return d(a) !== null && d(a) === d(b) && !/special/.test(n(a) + n(b));
+  },
+  // 파일과 고른 곳이 맞지 않으면 경고 문장 (모의고사는 예전과 같은 문장)
+  misText(g, d) {
+    const ex = (d && d.exam) || {};
+    if (!g.isText) return (+g.year !== +ex.year || +g.grade !== +ex.grade) ? '파일과 고른 교재의 연도·학년이 다릅니다. 회차를 다시 확인하세요.' : '';
+    if (ex.src !== 'text') return '파일에 교과서 표시가 없습니다 (모의고사 파일일 수 있어요). 올릴 곳을 다시 확인하세요.';
+    if (ex.unit && !this.sameUnit(ex.unit, g.unit.name)) return `파일은 “${ex.unit}”인데 고른 곳은 “${g.unit.name}”입니다. 과를 다시 확인하세요.`;
+    return '';
+  },
+
   /* =========================================================
      저장 (이 PC · IndexedDB)
      ========================================================= */
@@ -114,7 +156,7 @@ const Banks = {
   },
   // 삽입·순서 (이 PC) — inserts.js · orders.js 가 부른다. t = 'insert' | 'order'
   localRecs(matId, t) { const f = this.files.get(matId + '|#' + t); return f ? f.recs.map(r => Object.assign({ matId, kind: t === 'insert' ? 'inq' : 'ordq' }, r)) : []; },
-  async saveLocal(matId, t, recs) { await this.dbPut({ key: matId + '|#' + t, matId, kind: '#' + t, at: new Date().toISOString(), recs }); this._cache = null; },
+  async saveLocal(matId, t, recs, exam) { await this.dbPut(Object.assign({ key: matId + '|#' + t, matId, kind: '#' + t, at: new Date().toISOString(), recs }, exam ? { exam } : {})); this._cache = null; },
   async delLocal(matId, t) { if (this.files.has(matId + '|#' + t)) await this.dbDel(matId + '|#' + t); this._cache = null; },
   // 예전에 동기화 저장(meta)에 올린 삽입·순서를 이 PC로 한 번 옮기고 meta 에서 지운다 (이 PC에 이미 있으면 이 PC 것을 둔다)
   async migrate() {
@@ -161,31 +203,43 @@ const Banks = {
     Orders.recs(m.id).forEach(r => out.push({ key: m.id + '|od|' + r.num, gk: m.id + '|' + r.num, m, num: r.num, type: 'order', v: 'orig', lev: '', kind: 'ord', q: r.q }));
     return out;
   },
-  dataMats() { return this.mockMats().map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length); },
+  dataMats() { return this.groups().map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length); },
   /* ---------- 학교 시험 범위 (시험+교재 › 진행중인 시험, 고등만) ---------- */
+  // 변형문제 탭·모의 시험: 범위에 모의고사나 교과서가 있는 시험 (examList 는 제목+동반의어 탭이 그대로 씀 — 모의고사만)
+  examListBk() {
+    return Store.all('exams').filter(e => !e.done && +e.grade >= 10 && (e.items || []).some(it => { const m = NP.mat(it.matId); return m && (m.type === 'mock' || m.type === 'text'); }))
+      .sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')) || ko(schoolShort(a.school), schoolShort(b.school)));
+  },
   examList() {
     return Store.all('exams').filter(e => !e.done && +e.grade >= 10 && (e.items || []).some(it => { const m = NP.mat(it.matId); return m && m.type === 'mock'; }))
       .sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')) || ko(schoolShort(a.school), schoolShort(b.school)));
   },
   examLabel(e) { return `${schoolShort(e.school)} ${gradeLabel(e.grade)} · ${e.year}년 ${e.semester}학기 ${EXAM_KIND[e.kind] || ''}`.trim(); },
   // 시험 범위의 모의고사 번호 중 변형문제가 있는 지문 (41-42 는 41·42 어느 쪽이 범위에 있어도 들어감, 번호를 안 적은 회차는 전체)
+  // 교과서: 범위에 든 과의 본문 전체
   examGks(e, dm) {
     const out = new Set();
     (e.items || []).forEach(it => {
+      const tm = NP.mat(it.matId);
+      if (tm && tm.type === 'text') {
+        const us = new Set((it.units || []).map(u => u.id));
+        dm.forEach(x => { if (x.m.isText && x.m.matId === it.matId && us.has(x.m.unitId)) x.its.forEach(y => out.add(y.gk)); });
+        return;
+      }
       const d = dm.find(x => x.m.id === it.matId); if (!d) return;
       const ns = new Set((it.nums || []).map(Number));
       d.its.forEach(x => { if (!ns.size || String(x.num).split('-').some(n => ns.has(+n))) out.add(x.gk); });
     });
     return out;
   },
-  examSelHtml(cur) {
-    const ex = this.examList();
+  examSelHtml(cur, list) {
+    const ex = list || this.examList();
     return `<select data-bkexam style="width:100%"><option value="">학교 시험 범위로 고르기 (안 고르면 직접)</option>${ex.map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(this.examLabel(e))}</option>`).join('')}</select>`;
   },
 
-  // 탭 옆 숫자: 문제가 올라간 모의고사 수
-  count() { return this.mockMats().filter(m => this.bankFiles(m.id).length || Inserts.recs(m.id).length || Orders.recs(m.id).length).length; },
-  srcLabel(x) { return `${NP.shortName(x.m)} · ${x.num}번${x.v !== 'orig' ? ` (변형-${x.lev || this.vName(x.v)})` : ''}`; },
+  // 탭 옆 숫자: 문제가 올라간 모의고사 회차 + 교과서 과 수
+  count() { return this.groups().filter(m => this.bankFiles(m.id).length || Inserts.recs(m.id).length || Orders.recs(m.id).length).length; },
+  srcLabel(x) { return `${this.gShort(x.m)} · ${this.numLabel(x.m, x.num)}${x.v !== 'orig' ? ` (변형-${x.lev || this.vName(x.v)})` : ''}`; },
   answerOf(x) { return x.kind === 'bank' ? x.it.answer : x.q.answer; },
   stemOf(x) { return x.kind === 'ins' ? this.STEM_INS : x.kind === 'ord' ? this.STEM_ORD : (x.it.stem || ''); },
 
@@ -201,18 +255,18 @@ const Banks = {
       return;
     }
     this.migrate().then(moved => { if (moved && App.page === 'variants' && Variants.tab === 'mx') App.render(); });
-    const mats = this.mockMats();
-    if (this.matId && !NP.mat(this.matId)) this.matId = '';
-    const m = this.matId ? NP.mat(this.matId) : null;
-    const opt = (x) => { const n = this.allItems(x).length; return `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(NP.matName(x))}${n ? ` (${n}문항)` : ''}</option>`; };
+    const mats = this.mockMats(), texts = this.textMats();
+    if (this.matId && !this.grp(this.matId)) this.matId = '';
+    const m = this.matId ? this.grp(this.matId) : null;
+    const opt = (x) => { const n = this.allItems(x).length; return `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(this.gName(x))}${n ? ` (${n}문항)` : ''}</option>`; };
     let h = Variants.headHtml() + Variants.tabsHtml();
-    h += `<div class="toolbar"><select data-bkmat style="min-width:280px"><option value="">교재를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}</select>
+    h += `<div class="toolbar"><select data-bkmat style="min-width:280px"><option value="">교재를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}${texts.map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => opt(this.textGrp(t, u))).join('')}</optgroup>`).join('')}</select>
       <span style="flex:1"></span>
-      <button class="btn" data-bka="down" title="${m ? '이 회차' : '모든 회차'}의 문제 파일(json)을 zip 하나로 내려받음">${m ? '이 회차 내려받기' : '모두 내려받기'}</button>
+      <button class="btn" data-bka="down" title="${m ? `이 ${this.gWord(m)}` : '모든 회차·과'}의 문제 파일(json)을 zip 하나로 내려받음">${m ? `이 ${this.gWord(m)} 내려받기` : '모두 내려받기'}</button>
       <button class="btn" data-bka="up">파일 올리기</button><button class="btn bk-mockbtn" data-bka="mock">모의 시험</button><button class="btn primary" data-bka="print">인쇄</button>
       <input type="file" data-bkfile accept=".json,application/json" multiple hidden></div>`;
     if (this.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요. (삽입·순서는 그대로 보입니다)</div></div>';
-    h += m ? this.matHtml(m) : this.overviewHtml(mats);
+    h += m ? this.matHtml(m) : this.overviewHtml(this.groups());
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
@@ -225,22 +279,22 @@ const Banks = {
 
   // 교재를 고르기 전: 문제가 있는 교재 목록 (삽입·순서 탭 목록과 같은 모양)
   overviewHtml(mats) {
-    if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사 교재가 없습니다.</div></div>';
+    if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사·교과서 교재가 없습니다.</div></div>';
     const list = mats.map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length);
-    if (!list.length) return '<div class="panel"><div class="empty">올린 변형문제가 없습니다. 위에서 모의고사를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
+    if (!list.length) return '<div class="panel"><div class="empty">올린 변형문제가 없습니다. 위에서 모의고사 회차나 교과서 과를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
     return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>종류</th><th>이름</th><th>유형</th><th class="num">문항</th></tr></thead><tbody>${list.map(({ m, its }) => {
       const ts = [...new Set(its.map(x => x.type))].sort((a, b) => this.tIdx(a) - this.tIdx(b)).map(t => this.tName(t));
-      return `<tr class="click" data-bkgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(NP.matName(m))}</b></td>
+      return `<tr class="click" data-bkgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(this.gName(m))}</b></td>
         <td class="small">${esc(ts.join(' · '))}</td><td class="num">${its.length}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   },
 
   matHtml(m) {
     const its = this.allItems(m), fs = this.bankFiles(m.id);
-    let h = `<div class="panel"><div class="wx-bar"><span class="np-tag mock">${MAT_TYPE.mock}</span><b class="wx-mname">${esc(NP.matName(m))}</b>
+    let h = `<div class="panel"><div class="wx-bar"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b class="wx-mname">${esc(this.gName(m))}</b>
       <span class="small soft">${its.length}문항</span><span style="flex:1"></span>
-      ${its.length ? '<button type="button" class="btn sm ghost danger" data-bka="delall">이 회차 문제 모두 삭제</button>' : ''}</div>`;
-    if (!its.length) return h + '<div class="empty">이 모의고사에 올린 변형문제가 없습니다. “파일 올리기”로 파일을 올리세요.</div></div>';
+      ${its.length ? `<button type="button" class="btn sm ghost danger" data-bka="delall">이 ${this.gWord(m)} 문제 모두 삭제</button>` : ''}</div>`;
+    if (!its.length) return h + `<div class="empty">이 ${m.isText ? '과' : '모의고사'}에 올린 변형문제가 없습니다. “파일 올리기”로 파일을 올리세요.</div></div>`;
     // 이름표: 유형마다 출제할 수 있는 전체 문항 수 (원문 + 변형 약·중·강), 유형 순서 = 모의고사 번호 순서
     const chips = this.TYPES.map(([t, nm]) => { const n = its.filter(x => x.type === t).length; return n ? `<span class="bk-file"><b>${esc(nm)}</b> ${n}문항</span>` : ''; }).filter(Boolean);
     h += `<div class="bk-files">${chips.join('')}</div>`;
@@ -255,10 +309,10 @@ const Banks = {
     // 지문 번호 카드
     const nums = [...new Set(its.map(x => x.num))].sort((a, b) => this.numKey(a) - this.numKey(b));
     if (!nums.includes(this.openNum)) this.openNum = '';
-    h += `<div class="in-cards">${nums.map(n => `<button type="button" class="in-card${n === this.openNum ? ' on' : ''}" data-bkopen="${esc(n)}"><b>${esc(n)}번</b><span>${its.filter(x => x.num === n).length}문항</span></button>`).join('')}</div>`;
+    h += `<div class="in-cards">${nums.map(n => `<button type="button" class="in-card${n === this.openNum ? ' on' : ''}" data-bkopen="${esc(n)}"><b>${esc(this.numLabel(m, n))}</b><span>${its.filter(x => x.num === n).length}문항</span></button>`).join('')}</div>`;
     if (!this.openNum) return h + '<p class="small muted in-tip">번호를 누르면 그 지문의 문항이 아래에 나와요.</p></div>';
     const list = its.filter(x => x.num === this.openNum).sort((a, b) => this.tIdx(a.type) - this.tIdx(b.type) || this.vIdx(a.v) - this.vIdx(b.v) || a.key.localeCompare(b.key, undefined, { numeric: true }));
-    h += `<div class="wx-grp in-grp"><div class="wx-gh"><b class="wx-gl">${esc(this.openNum)}번</b><span class="small soft">${list.length}문항</span><span style="flex:1"></span>
+    h += `<div class="wx-grp in-grp"><div class="wx-gh"><b class="wx-gl">${esc(this.numLabel(m, this.openNum))}</b><span class="small soft">${list.length}문항</span><span style="flex:1"></span>
         <button type="button" class="btn sm ghost" data-bkopen="${esc(this.openNum)}">접기</button></div>
       <ol class="wx-sl">${list.map(x => `<li class="wx-s"><span class="wx-sn bk-sn">${esc(this.tName(x.type))}${x.v !== 'orig' ? `·${esc(x.lev || this.vName(x.v))}` : ''}</span><div class="wx-st in-st">
         <div class="wx-en">${esc(this.screenLine(x))} <span class="in-ans">정답 ${this.LAB[this.answerOf(x) - 1] || '?'}</span></div>
@@ -292,20 +346,20 @@ const Banks = {
     if (!b || b.disabled) return;
     const a = b.dataset.bka;
     if (a === 'up') {
-      const m = this.matId ? NP.mat(this.matId) : null;
-      if (!m || m.type !== 'mock') { toast('먼저 위에서 문제를 올릴 모의고사를 고르세요.'); $('[data-bkmat]', main).focus(); return; }
+      const m = this.matId ? this.grp(this.matId) : null;
+      if (!m) { toast('먼저 위에서 문제를 올릴 모의고사 회차나 교과서 과를 고르세요.'); $('[data-bkmat]', main).focus(); return; }
       this._upMat = m.id;
       $('[data-bkfile]', main).click(); return;
     }
     if (a === 'print') { this.openPrint(); return; }
     if (a === 'mock') { MockTest.open(); return; }
     if (a === 'delall') { this.delAll(this.matId); return; }
-    if (a === 'down') { this.download(this.matId ? NP.mat(this.matId) : null); return; }
+    if (a === 'down') { this.download(this.matId ? this.grp(this.matId) : null); return; }
   },
 
-  // 이 회차의 변형문제를 모두 지움: 은행(이 PC) + 삽입·순서(동기화 저장 → 다른 기기에서도 지워짐)
+  // 이 회차(교과서는 이 과)의 변형문제를 모두 지움: 은행(이 PC) + 삽입·순서(동기화 저장 → 다른 기기에서도 지워짐)
   async delAll(matId) {
-    const m = NP.mat(matId); if (!m) return;
+    const m = this.grp(matId); if (!m) return;
     const fs = this.bankFiles(matId), ni = Inserts.recs(matId), no = Orders.recs(matId);
     const n = this.allItems(m).length;
     if (!n) return;
@@ -313,13 +367,13 @@ const Banks = {
     if (fs.length) parts.push(`은행 ${fs.reduce((k, f) => k + f.items.length, 0)}문항`);
     if (ni.length) parts.push(`삽입 ${Inserts.nQs(ni)}문항`);
     if (no.length) parts.push(`순서 ${no.length}문항`);
-    if (!await confirmDlg(`“${NP.matName(m)}”의 변형문제 ${n}문항을 모두 지울까요?\n${parts.join(' · ')}\n(이 PC에서 지워집니다. 미리 “이 회차 내려받기”로 받아 두면 다시 올릴 수 있어요)`, '삭제', true)) return;
+    if (!await confirmDlg(`“${this.gName(m)}”의 변형문제 ${n}문항을 모두 지울까요?\n${parts.join(' · ')}\n(이 PC에서 지워집니다. 미리 “이 ${this.gWord(m)} 내려받기”로 받아 두면 다시 올릴 수 있어요)`, '삭제', true)) return;
     try { for (const f of fs) await this.dbDel(f.key); await this.delLocal(matId, 'insert'); await this.delLocal(matId, 'order'); }
     catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); return; }
     Inserts.clearSel(matId); Orders.clearSel(matId);
     [...this.sel].forEach(k => { if (k.startsWith(matId + '|')) this.sel.delete(k); });
     this._cache = null; this.openNum = '';
-    toast('이 회차의 변형문제를 지웠습니다');
+    toast(`이 ${this.gWord(m)}의 변형문제를 지웠습니다`);
     App.render();
   },
 
@@ -328,6 +382,7 @@ const Banks = {
                'gist+topic+title+claim+implication+mismatch+match': '요지주제제목주장함축일치불일치', variant: '변형지문' },
   // 회차 하나 → [{ name, text }] (올리기로 그대로 다시 올릴 수 있는 형식)
   exportOf(m) {
+    if (m.isText) return this.exportText(m);
     const exam = { year: +m.year, month: +m.month, grade: +m.grade };
     const base = `${String(m.year).slice(-2)}년 ${m.month}월 ${gradeLabel(m.grade)}`;
     const out = [];
@@ -343,19 +398,41 @@ const Banks = {
       text: JSON.stringify({ format: Orders.FORMAT, exam: Object.assign({}, exam, { title: NP.matName(m) }), passages: no.map(r => ({ num: r.num, q: Object.assign({ id: r.num }, r.q) })) }) });
     return out;
   },
+  // 교과서 과 하나 → 파일 (올릴 때 받은 exam 을 그대로 되돌려 줌 · 없으면 교과서 표시를 새로 만듦)
+  textBase(m) { return `${m.mat.name}_${m.unit.name}`.replace(/[\\/:*?"<>|]+/g, ' ').trim(); },
+  exportText(m) {
+    const base = this.textBase(m), fs = this.bankFiles(m.id);
+    const any = fs.find(f => f.exam) || this.files.get(m.id + '|#insert') || this.files.get(m.id + '|#order') || {};
+    const def = (any.exam ? Object.assign({}, any.exam)
+      : { year: new Date().getFullYear(), month: 1, grade: 10, title: `${m.mat.name}_${m.unit.name}`, src: 'text', book: m.mat.name, unit: m.unit.name });
+    const exOf = (rec) => Object.assign({}, (rec && rec.exam) || def);
+    const out = [];
+    fs.forEach(f => {
+      const ex = exOf(f);
+      if (!ex.id) ex.id = String((f.items[0] || {}).id || '').split(':')[0] || String(ex.title || base).replace(/ /g, '-');
+      out.push({ name: `${base}_은행_${this.FILE_NAME[f.kind] || f.kind.replace(/\W+/g, '_')}.json`,
+        text: JSON.stringify({ format: this.FORMAT, exam: ex, type: f.kind, items: f.items }) });
+    });
+    const ni = Inserts.recs(m.id), no = Orders.recs(m.id);
+    if (ni.length) out.push({ name: `${base}_삽입문제.json`,
+      text: JSON.stringify({ format: Inserts.FORMAT, exam: exOf(this.files.get(m.id + '|#insert')), passages: ni.map(r => ({ num: r.num, qs: r.qs })) }) });
+    if (no.length) out.push({ name: `${base}_순서문제.json`,
+      text: JSON.stringify({ format: Orders.FORMAT, exam: exOf(this.files.get(m.id + '|#order')), passages: no.map(r => ({ num: r.num, q: Object.assign({ id: r.num }, r.q) })) }) });
+    return out;
+  },
   download(m) {
     const list = m ? [m] : this.dataMats().map(d => d.m);
     let files = [];
     list.forEach(x => {
       const fs = this.exportOf(x);
-      const dir = `${String(x.year).slice(-2)}년 ${x.month}월 ${gradeLabel(x.grade)}/`;
+      const dir = x.isText ? `${this.textBase(x)}/` : `${String(x.year).slice(-2)}년 ${x.month}월 ${gradeLabel(x.grade)}/`;
       files = files.concat(m ? fs : fs.map(f => ({ name: dir + f.name, text: f.text })));     // 모두 받기는 회차마다 폴더
     });
     if (!files.length) { toast('내려받을 문제가 없습니다.'); return; }
     const blob = this.zip(files);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `변형문제_${m ? `${String(m.year).slice(-2)}년 ${m.month}월 ${gradeLabel(m.grade)}` : '모든 회차'}_${todayStr()}.zip`;
+    a.download = `변형문제_${m ? (m.isText ? this.textBase(m) : `${String(m.year).slice(-2)}년 ${m.month}월 ${gradeLabel(m.grade)}`) : '모든 회차'}_${todayStr()}.zip`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast(`${files.length}개 파일을 zip으로 내려받았습니다`);
@@ -414,30 +491,45 @@ const Banks = {
   trim(it) { const o = {}; this.KEEP.forEach(k => { if (it[k] !== undefined) o[k] = it[k]; }); return o; },
 
   async upload(fileList) {
-    const m = NP.mat(this._upMat || this.matId);
-    if (!m || m.type !== 'mock') { toast('먼저 위에서 문제를 올릴 모의고사를 고르세요.'); return; }
+    let m = this.grp(this._upMat || this.matId);
+    if (!m) { toast('먼저 위에서 문제를 올릴 모의고사 회차나 교과서 과를 고르세요.'); return; }
     const banks = [], errs = [];
     let ins = null, ord = null;           // 삽입·순서는 같은 종류가 여러 개면 마지막 것만 (예전처럼 차례로 올리면 마지막 것이 남던 것과 같음)
     for (const f of fileList) {
       let d = null;
       try { d = JSON.parse(await f.text()); } catch (e) { d = null; }
       if (!d) { errs.push(`${f.name}: 파일을 읽지 못했습니다 (JSON 파일이 아닙니다)`); continue; }
+      // 교과서 표시가 있는 파일은 모의고사 회차에 올리지 않음
+      if (!m.isText && [this.FORMAT, Inserts.FORMAT, Orders.FORMAT].includes(d.format) && d.exam && d.exam.src === 'text') {
+        errs.push(`${f.name}: 교과서 파일입니다 (${d.exam.title || d.exam.unit || ''}) — 위에서 교과서 과를 고르고 올리세요`); continue;
+      }
       if (d.format === this.FORMAT) { const er = this.check(d); if (er) errs.push(`${f.name}: ${er}`); else banks.push({ f, d }); }
       else if (d.format === Inserts.FORMAT) { const er = Inserts.check(d); if (er) errs.push(`${f.name}: ${er}`); else ins = { f, d }; }
       else if (d.format === Orders.FORMAT) { const er = Orders.check(d); if (er) errs.push(`${f.name}: ${er}`); else ord = { f, d }; }
       else errs.push(`${f.name}: 변형문제 파일이 아닙니다 (형식: ${d.format || '없음'})`);
     }
+    // 교과서: 파일들의 과가 모두 같고 고른 과와 다르면, 같은 교과서의 그 과로 바꿔 올린다
+    let moved = '';
+    if (m.isText) {
+      const us = [...new Set(banks.map(b => b.d).concat(ins ? [ins.d] : [], ord ? [ord.d] : [])
+        .filter(d => d.exam && d.exam.src === 'text' && d.exam.unit).map(d => String(d.exam.unit).trim()))];
+      if (us.length === 1 && !this.sameUnit(us[0], m.unit.name)) {
+        const u = (m.mat.units || []).find(x => this.sameUnit(us[0], x.name));
+        if (u) { moved = `\n(파일이 “${us[0]}” 문제라서 고른 “${m.unit.name}” 대신 “${u.name}”에 올립니다)`; m = this.textGrp(m.mat, u); }
+      }
+    }
     // 은행·삽입·순서를 한 확인 창으로 묶어 올린다
     const at = new Date().toISOString();
     const bk = this.prepBanks(m, banks, at);
     const lines = bk.lines.slice(), skipped = errs.concat(bk.skipped);
-    let warn = bk.warn, replace = false;
-    const diff = (d) => +m.year !== +d.exam.year || +m.grade !== +d.exam.grade;
+    const warns = bk.warns;
+    let replace = false;
+    const diff = (d) => { const w = this.misText(m, d); if (w) warns.add(w); };
     let inRecs = null, odRecs = null;
     if (ins) {
       const { d } = ins, old = Inserts.recs(m.id);
       const nNew = d.passages.reduce((n, p) => n + p.qs.length, 0);
-      if (diff(d)) warn = true;
+      diff(d);
       if (old.length) replace = true;
       inRecs = d.passages.map(p => {
         const num = String(p.num).trim();
@@ -449,7 +541,7 @@ const Banks = {
     }
     if (ord) {
       const { d } = ord, old = Orders.recs(m.id);
-      if (diff(d)) warn = true;
+      diff(d);
       if (old.length) replace = true;
       odRecs = d.passages.map(p => {
         const num = String(p.num).trim(), q = p.q;
@@ -462,20 +554,20 @@ const Banks = {
       if (skipped.length) await alertDlg('올릴 수 없는 파일', skipped.join('\n'));
       return;
     }
-    const msg = `올릴 곳: “${NP.matName(m)}”\n\n${lines.join('\n')}`
+    const msg = `올릴 곳: “${this.gName(m)}”${moved}\n\n${lines.join('\n')}`
       + (skipped.length ? `\n\n올리지 않는 파일:\n${skipped.map(x => ' · ' + x).join('\n')}` : '')
       + '\n\n변형문제는 이 PC에만 저장됩니다 (로그아웃하면 지워짐).'
-      + (warn ? '\n\n※ 파일과 고른 교재의 연도·학년이 다릅니다. 회차를 다시 확인하세요.' : '');
-    if (!await confirmDlg(msg, '올리기', warn || replace)) return;
+      + (warns.size ? `\n\n${[...warns].map(w => '※ ' + w).join('\n')}` : '');
+    if (!await confirmDlg(msg, '올리기', warns.size > 0 || replace)) return;
     try {
       for (const r of bk.recs) await this.dbPut(r);
-      if (inRecs) await this.saveLocal(m.id, 'insert', inRecs);      // 있던 것은 통째로 바뀜
-      if (odRecs) await this.saveLocal(m.id, 'order', odRecs);
+      if (inRecs) await this.saveLocal(m.id, 'insert', inRecs, m.isText ? ins.d.exam : null);      // 있던 것은 통째로 바뀜
+      if (odRecs) await this.saveLocal(m.id, 'order', odRecs, m.isText ? ord.d.exam : null);
     } catch (e) { alertDlg('저장하지 못했습니다', '이 PC의 저장 공간에 넣지 못했습니다. 브라우저 저장 공간을 확인해 주세요.'); return; }
     if (inRecs) { Inserts.clearSel(m.id); Inserts.matId = m.id; }
     if (odRecs) { Orders.clearSel(m.id); Orders.matId = m.id; }
     const nQ = bk.recs.reduce((n, r) => n + r.items.length, 0) + (inRecs ? Inserts.nQs(inRecs) : 0) + (odRecs ? odRecs.length : 0);
-    toast(`${NP.matName(m)} · ${lines.length}개 파일 ${nQ}문항을 올렸습니다`);
+    toast(`${this.gName(m)} · ${lines.length}개 파일 ${nQ}문항을 올렸습니다`);
     this._cache = null;
     this.matId = m.id;
     App.render();
@@ -485,17 +577,17 @@ const Banks = {
     const by = new Map();
     banks.forEach(b => by.set(b.d.type, b));
     const recs = [], lines = [], skipped = [];
-    let warn = false;
+    const warns = new Set();
     by.forEach(({ f, d }) => {
       const all = d.items, keep = all.filter(it => it.type !== 'insert' && it.type !== 'order');
       const nOut = all.length - keep.length;
       if (!keep.length) { skipped.push(`${f.name}: 삽입·순서만 들어 있어 올리지 않음 (삽입·순서는 삽입·순서 파일로 올림)`); return; }
-      if (+m.year !== +d.exam.year || +m.grade !== +d.exam.grade) warn = true;
-      recs.push({ key: m.id + '|' + d.type, matId: m.id, kind: d.type, title: String(d.exam.title || ''), at, items: keep.map(it => this.trim(it)) });
+      const w = this.misText(m, d); if (w) warns.add(w);
+      recs.push(Object.assign({ key: m.id + '|' + d.type, matId: m.id, kind: d.type, title: String(d.exam.title || ''), at, items: keep.map(it => this.trim(it)) }, m.isText ? { exam: d.exam } : {}));
       const old = this.files.get(m.id + '|' + d.type);
       lines.push(` · ${this.kindName(d.type)} ${keep.length}문항` + (nOut ? ` (은행 속 삽입·순서 ${nOut}문항은 빼고 올림)` : '') + (old ? ' — 있던 것을 바꿈' : ''));
     });
-    return { recs, lines, skipped, warn };
+    return { recs, lines, skipped, warns };
   },
 
   /* =========================================================
@@ -583,7 +675,7 @@ const Banks = {
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         <div class="pr-sec"><h2>범위</h2>
-          <div style="margin-bottom:6px">${this.examSelHtml(this.examId)}</div>
+          <div style="margin-bottom:6px">${this.examSelHtml(this.examId, this.examListBk())}</div>
           <div class="wx-psbtn"><button type="button" class="btn sm" data-bka="bp-all">전체 선택</button><button type="button" class="btn sm" data-bka="bp-none">선택 해제</button></div>
           <div class="wx-pslist" data-bksel>${this.selHtml(dm)}</div></div>
         <div class="pr-sec"><h2>유형</h2>
@@ -591,7 +683,7 @@ const Banks = {
           <div class="np-chips" data-bktypes>${this.typesHtml(dm)}</div></div>
         <div class="pr-sec"><h2>지문</h2>
           <div class="np-chips" data-bkvars>${this.varsHtml(dm)}</div>
-          <p class="pr-hint">원문 = 모의고사 지문 그대로, 약·중·강 = 낱말·문장 구조를 바꾼 지문의 변형 강도 (어법·어휘·어법 선택·어휘 선택·빈칸·무관만 있어요).</p></div>
+          <p class="pr-hint">원문 = 모의고사·교과서 지문 그대로, 약·중·강 = 낱말·문장 구조를 바꾼 지문의 변형 강도 (어법·어휘·어법 선택·어휘 선택·빈칸·무관만 있어요).</p></div>
         <div class="pr-sec"><h2>개수</h2>
           <div class="pr-nm-mode" role="radiogroup" aria-label="개수">
             ${radio('bk-cnt', 'all', this.cnt.mode, '전체')}
@@ -692,15 +784,15 @@ const Banks = {
     return this.set.duplex ? '문제지가 홀수 쪽이면 빈 면을 넣어 해설지가 늘 새 종이에서 시작하고, 해설지가 홀수 쪽이면 빈 면을 넣어 다음 부도 새 종이에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요. 해설지는 늘 새 쪽에서 시작해요.';
   },
 
-  // 범위: 모의고사별 체크 + 지문 칩 (칩 숫자 = 지금 고른 유형·지문 종류의 문항 수)
+  // 범위: 모의고사 회차·교과서 과별 체크 + 지문 칩 (칩 숫자 = 지금 고른 유형·지문 종류의 문항 수)
   selHtml(dm) {
     return dm.map(({ m, its }) => {
       const nums = [...new Set(its.map(x => x.num))].sort((a, b) => this.numKey(a) - this.numKey(b));
       const on = nums.filter(n => this.sel.has(m.id + '|' + n)).length;
       const cnt = (n) => its.filter(x => x.num === n && this.types.has(x.type) && this.vars.has(x.v)).length;
       return `<div class="wx-psm"><label class="chk wx-psmh"><input type="checkbox" data-bsm="${m.id}" ${on === nums.length ? 'checked' : ''}${on && on < nums.length ? ' data-indet' : ''}>
-        <span class="np-tag mock">${MAT_TYPE.mock}</span><b>${esc(NP.matName(m))}</b></label>
-        <div class="np-chips">${nums.map(n => `<button type="button" class="np-c sm ${this.sel.has(m.id + '|' + n) ? 'on' : ''}" data-bsg="${esc(m.id + '|' + n)}">${esc(n)}번<small class="wx-cnt">${cnt(n)}</small></button>`).join('')}</div></div>`;
+        <span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b>${esc(this.gName(m))}</b></label>
+        <div class="np-chips">${nums.map(n => `<button type="button" class="np-c sm ${this.sel.has(m.id + '|' + n) ? 'on' : ''}" data-bsg="${esc(m.id + '|' + n)}">${esc(this.numLabel(m, n))}<small class="wx-cnt">${cnt(n)}</small></button>`).join('')}</div></div>`;
     }).join('');
   },
   // 범위 안에 있는 유형 (범위를 안 골랐으면 전체)
@@ -832,7 +924,7 @@ const Banks = {
         const AKH = `<div class="in-dir"><span class="pn-tag">${esc(tag)} 정답 · ${items.length}문항</span></div>`;
         host.innerHTML = `<div class="pn-sheet in-aks">${this.headHtml('')}${AKH}<div class="in-akb"></div></div>`;
         const per = Math.max(1, Math.floor(($('.in-akb', host).clientHeight * MM) / ROW)) * NCOL;
-        const rows = items.map((x, i) => `<div class="in-akr"><span class="in-akn">${i + start}</span><span class="in-aka">${this.LAB[this.answerOf(x) - 1]}</span><span class="in-aks">${esc(`${String(x.m.year).slice(-2)}.${x.m.month} · ${x.num}번`)}</span></div>`);
+        const rows = items.map((x, i) => `<div class="in-akr"><span class="in-akn">${i + start}</span><span class="in-aka">${this.LAB[this.answerOf(x) - 1]}</span><span class="in-aks">${esc(x.m.isText ? `${x.m.unit.name} · 본문${x.num}` : `${String(x.m.year).slice(-2)}.${x.m.month} · ${x.num}번`)}</span></div>`);
         for (let i = 0; i < rows.length; i += per) {
           const chunk = rows.slice(i, i + per), rpc = Math.ceil(per / NCOL), cs = [];
           for (let c = 0; c < NCOL; c++) cs.push(`<div class="in-akc">${chunk.slice(c * rpc, (c + 1) * rpc).join('')}</div>`);
