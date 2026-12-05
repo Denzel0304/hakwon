@@ -77,12 +77,14 @@ const Banks = {
     const i = id.indexOf(this.GSEP);
     if (i < 0) { const m = NP.mat(id); return m && m.type === 'mock' ? m : null; }
     const mat = NP.mat(id.slice(0, i)), uid = id.slice(i + 1);
-    if (!mat || mat.type !== 'text') return null;
+    if (!mat || mat.type !== 'text' || this.isMidText(mat)) return null;
     const unit = (mat.units || []).find(u => u.id === uid);
     return unit ? this.textGrp(mat, unit) : null;
   },
   textGrp(mat, unit) { return { id: mat.id + this.GSEP + unit.id, type: 'text', isText: true, mat, unit, matId: mat.id, unitId: unit.id }; },
-  textMats() { return NP.sortMats(NP.examMats().filter(m => m.type === 'text' && (m.units || []).length)); },
+  // 고등 변형문제만: '쓰는 학교'에 중학교(중1~중3)가 연결된 교과서는 뺌 (고등학교도 함께 연결돼 있으면 둠, 연결이 없으면 둠)
+  isMidText(m) { const ls = Exams.linksOf(m); return ls.some(lk => isMiddle(lk.grade)) && !ls.some(lk => isHigh(lk.grade)); },
+  textMats() { return NP.sortMats(NP.examMats().filter(m => m.type === 'text' && (m.units || []).length && !this.isMidText(m))); },
   groups() { return this.mockMats().concat(...this.textMats().map(m => m.units.map(u => this.textGrp(m, u)))); },
   gName(g) { return g.isText ? `${g.mat.name} · ${g.unit.name}` : NP.matName(g); },
   gShort(g) { return g.isText ? `${g.mat.name} ${g.unit.name}` : NP.shortName(g); },
