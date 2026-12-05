@@ -20,8 +20,10 @@ const Variants = {
     return `<div class="page-head"><h1>변형 문제</h1></div>`;
   },
   tabsHtml() {
-    const t = (k, label, n) => `<button data-xtab="${k}" class="${this.tab === k ? 'active' : ''}">${label}<span class="cnt">${n}</span></button>`;
-    return `<div class="tabs">${t('mx', '변형문제', Banks.count())}${t('nt', '제목+동반의어', Notes.count())}${t('wr', '서술형', Essays.count())}</div>`;
+    const t = (k, label, n, x) => `<button data-xtab="${k}" class="${this.tab === k ? 'active' : ''}">${label}<span class="cnt">${n}</span>${x || ''}</button>`;
+    // 서술형: 영작 조건이 필요한 문장이 있으면 '조건 −N' (2026-12-05)
+    const cs = Essays.condStats(), left = cs.total - cs.ok;
+    return `<div class="tabs">${t('mx', '변형문제', Banks.count())}${t('nt', '제목+동반의어', Notes.count())}${t('wr', '서술형', Essays.count(), left ? `<span class="cnt x7-cneed" title="서술형 조건이 필요한 문장">조건 −${left}</span>` : '')}</div>`;
   },
   tabClick(e) {
     const t = e.target.closest('[data-xtab]'); if (!t) return false;
@@ -48,6 +50,7 @@ const Variants = {
   const st = document.createElement('style');
   st.textContent = `
 /* 변형 문제: 탭 줄을 제목줄 아래에 고정 (--x7tabs = Variants.stickTabs가 넣는 제목줄 높이) */
+#main[data-page="variants"] .x7-cneed { background: var(--warn-soft); color: #A9650B; }
 #main[data-page="variants"] > .tabs { position: sticky; top: var(--x7tabs, 54px); z-index: 19; background: var(--bg); margin-top: -10px; padding-top: 10px; }
 `;
   document.head.appendChild(st);

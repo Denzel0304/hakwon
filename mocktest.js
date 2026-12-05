@@ -149,6 +149,7 @@ const MockTest = {
       if (mx) { mx.textContent = c ? `최대 ${c.per[t]}` : ''; mx.classList.toggle('mx-over', over); }
     });
     const w = $('[data-mxwarn]', b); if (w) w.textContent = this.warnHtml(c);
+    const es = $('[data-mxestat]', b); if (es) es.innerHTML = EssayTest.rangeStatHtml(this);
   },
 
   build() {
@@ -444,6 +445,7 @@ const MockTest = {
         <div class="mx-tplb"><span class="small">서술형 <b data-mxetot>${EssayTest.total(this.ecounts)}</b>문항</span><span style="flex:1"></span>
           <label class="mx-pts small">총점 <input type="number" min="0" max="100" step="1" value="${+this.epts || 0}" data-mxepts aria-label="서술형 총점">점</label></div>
         <label class="chk pr-chk" style="margin-top:4px"><input type="checkbox" data-mxehard ${this.ehard ? 'checked' : ''}>영작 어려운 버전 (보기는 핵심어만 · 조건 추가 · 단어 수 지정)</label>
+        <p class="pr-hint mx-estat" data-mxestat>${EssayTest.rangeStatHtml(this)}</p>
         <p class="pr-hint">영작은 서술형 탭에 넣어 둔 내 문장으로만 나와요 (지문 속으로 못 내면 단문, 문장이 없으면 다른 서술형으로 대신). 배점은 정수로 유형 비율대로 나눠요.</p></div>
       <div class="mx-tplb"><span style="flex:1"></span>
         <button type="button" class="btn sm" data-mxa="tplreset">되돌리기</button>
@@ -671,6 +673,8 @@ const MockTest = {
 .mx-esec { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .mx-eh { font-weight: 700; font-size: 13.5px; margin-bottom: 6px; color: var(--accent-ink); }
 .mx-help { width: 100%; }
+.mx-estat:empty { display: none; }
+.mx-ewarn { color: #A9650B; font-weight: 600; }
 `;
   document.head.appendChild(st);
 })();

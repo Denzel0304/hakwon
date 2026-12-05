@@ -381,6 +381,17 @@ const EssayTest = {
     return null;
   },
 
+  /* ---------- 모의 시험 창 서술형 칸: 범위 안 내 문장 · 조건 상황 ---------- */
+  rangeStatHtml(mt) {
+    if (!mt.sel.size) return '';
+    const sc = this.sentCands(mt.passages(), mt.examId);
+    const all = sc.inPass.concat(sc.single);
+    if (!all.length) return '범위 안에 서술형 탭 문장이 없어요 → 영작 칸은 어법·어휘·빈칸·요약으로 대신 나가요.';
+    const ok = all.filter(z => Essays.condOf(z.m.id, z.s.id, z.s.en)).length, no = all.length - ok;
+    return `범위 안 내 문장 <b>${all.length}</b>개 · 조건 완료 <b>${ok}</b>` + (no ? ` · <span class="mx-ewarn">조건 없음 ${no} (기본 배열형으로 나가요 — 서술형 탭에서 조건을 만드세요)</span>` : ' ✓')
+      + (sc.lost.length ? ` · <span class="mx-ewarn">본문에서 못 찾은 문장 ${sc.lost.length}</span>` : '');
+  },
+
   /* ---------- 배점: 서술형 총점을 유형 비율로 정수 배분 (합 = 총점) ---------- */
   scores(items, total) {
     const T = Math.round(+total || 0);
@@ -539,11 +550,32 @@ const EssayTest = {
 <ol>
 <li><b>변형문제 탭</b>: 은행 파일 올리기 (지금처럼)</li>
 <li><b>서술형 탭</b>: 서술형으로 내고 싶은 문장 + 해석 입력 (지금처럼)</li>
-<li><b>새 문장을 넣었을 때만</b>: 서술형 탭 <b>추출하기</b> → <b>“조건 없는 문장만”</b> 체크 → 받은 JSON 파일을 Claude에게 주고 “서술형 조건 만들어줘” → 받은 파일을 <b>조건 파일 올리기</b><br>
-  <span class="es-note">→ 문장마다 <b>한 번만</b> 하면 됩니다. 조건은 동기화 저장되어 계속 씁니다. 문장 글자를 고치면 그 문장의 조건은 자동으로 무효가 되어 다시 만들어야 합니다 (문장 옆 표시 확인).</span></li>
+<li><b>새 문장을 넣었을 때만</b>: 아래 <b>“조건 파일 만드는 법”</b>대로 (문장마다 한 번)</li>
 <li><b>시험지 만들 때</b>: 변형문제 탭 <b>모의 시험</b> → 시험 범위 · 학교 틀 고르기 → 미리보기 → (마음에 안 들면 다시 뽑기) → 인쇄. <b>Claude 필요 없음</b></li>
 </ol>
 <p class="es-note">조건 파일이 없는 문장도 출제는 됩니다. 코드가 문장을 2~4단어 덩어리로 나눈 <b>기본 배열형</b>(“모두 한 번씩 그대로 배열”)으로 나가고, 정답지에 “기본 배열형”이라고 표시됩니다.</p>
+
+<h3>조건 파일 만드는 법 (새 문장이 생겼을 때)</h3>
+<ol>
+<li>서술형 탭 맨 위 게이지의 <b>남은 문장 추출하기</b> (또는 <b>추출하기</b> → “조건이 필요한 문장만” 켠 채로) → JSON 파일이 내려받아짐</li>
+<li>Claude 창에 그 파일을 올리고 이렇게 말하기:<div class="es-cmd">서술형에서 추출한 파일이야. 조건 파일 만들어줘.</div></li>
+<li>Claude가 준 조건 파일을 서술형 탭 <b>조건 파일 올리기</b> → 확인 창에서 “새로 추가 N문장” 등을 보고 <b>저장</b></li>
+</ol>
+<ul>
+<li><b>이미 조건을 만든 문장은 프로그램이 기억합니다.</b> 그래서 추출 파일에는 <b>새 문장 · 고친 문장만</b> 들어가고, Claude는 그것만 작업합니다. 예전 조건 파일이나 작업 파일을 다시 줄 필요가 없습니다 (토큰 절약).</li>
+<li>조건은 서버에 <b>동기화 저장</b>되어 다른 PC에서도 그대로 씁니다.</li>
+<li>문장 글자를 고치면 그 문장의 조건은 자동으로 <b>“조건 다시 필요”</b>가 되고, 다음 추출에 다시 들어갑니다.</li>
+<li>문장을 지우면 그 조건은 다음에 조건 파일을 올릴 때 함께 정리됩니다.</li>
+</ul>
+
+<h3>진행 상황은 어디서 보나</h3>
+<table><thead><tr><th>어디</th><th>보이는 것</th></tr></thead><tbody>
+<tr><td>변형문제 탭 › <b>모의 시험 버튼 왼쪽 칩</b></td><td><b>서술형 조건 32/40 · 남은 8</b> (주황 = 남은 문장 있음, ✓ = 모두 완료). 누르면 서술형 탭으로</td></tr>
+<tr><td>탭 이름 <b>서술형</b> 옆</td><td><b>조건 −8</b> (남은 문장이 있을 때만)</td></tr>
+<tr><td>서술형 탭 맨 위</td><td>게이지 + “남은 8문장 (새 문장 6 · 고친 문장 2)” + <b>남은 문장 추출하기</b> 버튼</td></tr>
+<tr><td>서술형 탭 교재 목록 · 교재 화면</td><td>교재마다 조건 게이지 · 문장마다 <b>서술형 조건 ✓ / 조건 없음 / 조건 다시 필요</b></td></tr>
+<tr><td>모의 시험 창 › 서술형 칸</td><td>이번 범위 안 내 문장 수 · 조건 완료 수 · 조건 없는 문장 수</td></tr>
+</tbody></table>
 
 <h3>학교 틀</h3>
 <ul>
@@ -606,6 +638,7 @@ const EssayTest = {
 .es-hp ul, .es-hp ol { margin: 4px 0; padding-left: 20px; }
 .es-hp li { margin: 3px 0; }
 .es-hp .es-note { color: var(--ink-soft); font-size: 13px; }
+.es-hp .es-cmd { margin: 6px 0 4px; padding: 8px 12px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-soft); font-weight: 700; user-select: all; }
 .bk-helpbtn { min-width: 34px; font-weight: 700; }
 `;
   document.head.appendChild(st);
