@@ -366,6 +366,16 @@ const Reports = {
     if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => this.stickTop($('#main')), 100)); }
   },
 
+  /* ---------- 왼쪽 목록: 고른 학생이 목록 안에 보이도록 (가려져 있으면 목록 가운데로 스크롤) ---------- */
+  showSel() {
+    if (App.page !== 'report') return;
+    const L = $('#main .rp-list'), it = L && $('.rp-st.on', L);
+    if (!it) return;
+    const lr = L.getBoundingClientRect(), ir = it.getBoundingClientRect();
+    if (ir.top >= lr.top + 4 && ir.bottom <= lr.bottom - 4) return;
+    L.scrollTop += (ir.top - lr.top) - (L.clientHeight - ir.height) / 2;
+  },
+
   /* ---------- Report 기간 이동 (제목줄) ----------
      1달: ‹ 2026년 11월 › 지난달 / 3달: ‹ 2026년 9~11월 › 지난 분기 / 직접 지정: 시작일 ~ 끝날 */
   pNavHtml(P) {
@@ -458,7 +468,11 @@ const Reports = {
           <button class="btn rp-cp" data-rp="copy" title="카톡 대화창에 Ctrl+V로 붙여넣기 (1장씩)"><span class="rp-cpw"><span class="ck-v">✓ 이미지 복사</span><span class="ck-n">이미지 복사</span></span></button></div></div>`;
     }
     h += '</div></div>';
+    const oldL = $('.rp-list', main), lTop = oldL ? oldL.scrollTop : 0;   // 다시 그려도 왼쪽 학생 목록 스크롤 위치 유지
     main.innerHTML = h;
+    const newL = $('.rp-list', main);
+    if (newL && lTop) newL.scrollTop = lTop;
+    queueMicrotask(() => this.showSel());   // 고정 머리 높이를 맞춘 뒤, 고른 학생이 목록에 보이게
     enhanceAll(main);
     this.bind(main);
     this.updCopy();
@@ -566,6 +580,11 @@ const Reports = {
   },
 
   bind(main) {
+    // 오른쪽 입력칸에 포커스가 가면 왼쪽 목록에 그 학생이 보이게 (#main 에 한 번만 연결, Report 화면에서만 동작)
+    if (!this._focOn) {
+      this._focOn = true;
+      main.addEventListener('focusin', (e) => { if (App.page === 'report' && e.target.closest && e.target.closest('[data-rp-ed]')) this.showSel(); });
+    }
     main.onclick = (e) => {
       if (e.target.closest('[data-mpick]')) { NavBar.pickMonth(this.month).then(v => { if (v && v !== this.month) { this.flushSave(); this.month = v; App.render(); } }); return; }
       const m = e.target.closest('[data-m]');
@@ -635,6 +654,7 @@ const Reports = {
     };
     main.oninput = (e) => {
       if (!e.target.matches('textarea[data-k]')) return;
+      this.showSel();
       clearTimeout(this._t);
       this._t = setTimeout(() => this.flushSave(), 600);
     };
@@ -1329,6 +1349,7 @@ const Reports = {
 .rp-chip.is-q { border-color: #E2D3B6; background: #FBF8F2; }
 /* Report 기간: 1달 · 3달 · 직접 지정 + 기간 안내 */
 .rp-modes { align-items: stretch; }
+.rp-modes > button { align-self: flex-start; }   /* 오른쪽 기간 안내가 3줄(3달)이 돼도 버튼 크기는 그대로 */
 .rp-pinfo { display: flex; flex-direction: column; justify-content: center; gap: 1px; margin-left: 10px; padding-left: 14px; border-left: 2px solid var(--line); line-height: 1.3; }
 .rp-pinfo b { font-size: 15px; color: var(--ink); }
 .rp-pinfo span { font-size: 12px; color: var(--ink-mute); font-variant-numeric: tabular-nums; }

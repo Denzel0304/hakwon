@@ -247,6 +247,12 @@ body.app-on #mg-app { display: flex; }
 .st-stick > .page-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .st-stick > .bulk-bar { margin-bottom: 0; }
 #main .tbl-wrap.st-tbl { overflow: visible; }   /* 가로 스크롤 상자가 있으면 열 제목 고정이 안 되므로 풀어 둠 */
+/* 교재 화면: 창이 좁아 표가 넘치면 표 상자 맨 아래(화면 밖) 대신 화면 아래의 가로 스크롤바로 넘김
+   (표 상자는 화면 폭에 맞추되 내용이 더 넓으면 그만큼 넓어짐 · 고정 제목줄은 학생 목록처럼 오른쪽으로 배경을 늘려 넘친 줄이 비치지 않게) */
+#main[data-page="books"] .tbl-wrap { overflow: visible; width: fit-content; min-width: 100%; }
+#main[data-page="books"] .tbl-wrap .tbl thead th:first-child { border-top-left-radius: 10px; }
+#main[data-page="books"] .tbl-wrap .tbl thead th:last-child { border-top-right-radius: 10px; }
+#main[data-page="books"] > .page-narrow > .page-head { box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax 0 0); }
 #main .st-tbl .tbl thead th {
   position: sticky; top: calc(var(--st-h, 0px) - 26px); z-index: 2;
   box-shadow: inset 0 -1px 0 var(--line);
@@ -745,6 +751,9 @@ body.ttp-drag, body.ttp-drag * { cursor: var(--ttp-cur, move) !important; user-s
 .bc2-cell .n { display: inline-block; font-size: 21px; font-weight: 800; line-height: 26px; min-width: 28px; text-align: center; }
 .bc2-cell.sun .n { color: var(--danger); } .bc2-cell.sat .n { color: var(--sat); }
 .bc2-cell.today .n { background: var(--accent); color: #fff !important; border-radius: 14px; padding: 0 8px; }
+/* 오늘 칸: 시간표 오늘 칸처럼 점 격자 바탕 + 테두리 (일정이 많아도 오늘이 눈에 띄게) */
+.bc2-cell.today, .bc2-cell.today:hover { background-color: var(--tint-3); background-image: radial-gradient(circle, var(--frame-dot) 1px, transparent 1.4px); background-size: 11px 11px; box-shadow: inset 0 0 0 2px var(--frame); }
+.bc2-cell.today:hover { background-color: var(--tint-2); }
 .bc2-items { margin-top: calc(var(--lanes) * var(--bar-h) + 4px); }
 .bc2-items .bc-item { font-size: 13px; padding: 2px 6px; margin-top: 3px; }
 /* 큰 달력 하루 일정: 왼쪽 색 띠 + 연한 바탕 + 진한 굵은 글씨 (가독성) */
