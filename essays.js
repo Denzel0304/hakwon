@@ -222,12 +222,17 @@ const Essays = {
   },
 
   // 교과서·부교재 하위 항목 추가 (기본 이름: 본문 (그 과의 마지막 번호 + 1)). 이미 있는 이름이면 그 항목에 문장을 이어서 추가
+  //   교과서: 그 과의 변형문제·제목+동반의어를 이 PC에 올려 두었으면 본문 번호(1~N)를 가져와 칩으로 보여 줌 (2026-12-05)
+  //           → 칩을 누르면 '본문 N' 으로 바로 추가 · 올린 파일이 없으면 예전처럼 직접 입력만
   async addGroup(m) {
     const unitId = this.unitOf[m.id];
     if (!unitId || unitId === '__gone') return;
     const same = this.groupsOf(m.id).filter(g => g.unitId === unitId);
     const max = same.reduce((x, g) => { const r = String(g.name || '').match(/(\d+)\s*$/); return r ? Math.max(x, +r[1]) : x; }, 0);
-    const name = await this.nameDlg(`하위 항목 추가 — ${NP.unitName(m, unitId)}`, `본문 ${max + 1}`, null);
+    const have = new Set(same.map(g => g.name));
+    const chips = (await this.bodyNums(m, unitId)).map(n => ({ name: `본문 ${n}`, used: have.has(`본문 ${n}`) }));
+    const first = chips.find(c => !c.used);
+    const name = await this.nameDlg(`하위 항목 추가 — ${NP.unitName(m, unitId)}`, first ? first.name : `본문 ${max + 1}`, null, chips);
     if (!name) return;
     const ex = this.groupsOf(m.id).find(g => g.unitId === unitId && g.name === name);
     if (ex) { this.openSent(m.id, ex.id, null); return; }
@@ -246,16 +251,37 @@ const Essays = {
     this.sel.delete(gid);
     this.edit(m.id, (gs) => { const i = gs.findIndex(x => x.id === gid); if (i < 0) return false; gs.splice(i, 1); });
   },
+  // 교과서 과의 본문 번호 → [1, 2, …] (이 PC에 올린 변형문제 은행·삽입·순서 + 제목+동반의어에서, 없으면 [])
+  async bodyNums(m, unitId) {
+    if (!m || m.type !== 'text' || typeof Banks === 'undefined') return [];
+    const unit = (m.units || []).find(u => u.id === unitId); if (!unit) return [];
+    try { await Banks.load(); } catch (e) { return []; }
+    const g = Banks.textGrp(m, unit), ns = new Set();
+    try {
+      Banks.allItems(g).forEach(x => ns.add(String(x.num)));
+      if (typeof Notes !== 'undefined') Notes.passages(g.id).forEach(p => ns.add(String(p.num)));
+    } catch (e) { /* 못 읽으면 직접 입력만 */ }
+    return [...ns].filter(n => /^\d+$/.test(n)).map(Number).sort((a, b) => a - b);
+  },
   // 이름 입력 창 → 이름 (취소면 null). taken: 같은 과·강에 이미 있는 이름
-  nameDlg(title, val, taken) {
+  //   chips: [{ name, used }] — 있으면 입력 칸 위에 칩으로 보여 주고, 누르면 그 이름으로 바로 확인 (used = 이미 있는 항목 → 흐리게, 누르면 그 항목에 이어서 추가)
+  nameDlg(title, val, taken, chips) {
     return new Promise(res => {
       let done = false;
+      const cs = chips || [];
       Modal.open({
         title, size: 'sm',
-        body: `<input type="text" data-wnm value="${esc(val)}" maxlength="30" style="width:100%" autocomplete="off">
+        body: `${cs.length ? `<div class="hint" style="margin-bottom:6px">이 과에 올린 변형문제·제목+동반의어의 본문이에요. 누르면 바로 추가돼요.</div>
+          <div class="np-chips" style="margin-bottom:10px">${cs.map(c => `<button type="button" class="np-c sm" data-wnc="${esc(c.name)}"${c.used ? ' style="opacity:.45" title="이미 있는 항목 — 누르면 이어서 문장을 추가해요"' : ''}>${esc(c.name)}</button>`).join('')}</div>
+          <div class="hint" style="margin-bottom:4px">목록에 없는 항목(대화문 등)은 직접 입력하세요.</div>` : ''}<input type="text" data-wnm value="${esc(val)}" maxlength="30" style="width:100%" autocomplete="off">
           <div class="hint" style="margin-top:6px">예: 본문 1, 대화문, Special Lesson</div>`,
         onMount: (b, md) => {
           const i = $('[data-wnm]', b);
+          b.addEventListener('click', (e) => {
+            const c = e.target.closest('[data-wnc]'); if (!c) return;
+            if ((taken || []).includes(c.dataset.wnc)) { toast('같은 이름의 항목이 이미 있습니다'); return; }
+            done = true; res(c.dataset.wnc); md.close();
+          });
           setTimeout(() => i.select(), 40);
           i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('[data-primary]', md.foot).click(); } });
         },
