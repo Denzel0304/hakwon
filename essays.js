@@ -16,6 +16,11 @@
        모의고사 묶음 → 교과서마다 '교과서 · 교재 이름' 묶음 아래 과별 항목 (Banks.textMats 그대로 — 중등 교과서·단위 없는 교과서는 안 보임) → 부교재 묶음 (예전 그대로, 교재 한 줄)
        과를 고르면 그 교과서가 열리고 그 과 칩이 선택됨 (값 = 교재id.단위id). 저장은 예전처럼 교재 단위 (WR_교재id)
        중등 교과서는 목록·인쇄·추출에서도 뺌 (변형문제 탭과 같음, 저장된 문장은 지우지 않음)
+   · 서술형 조건 (2026-12-05, 모의 시험 서술형 영작에 씀 — essaytest.js)
+       Claude가 만든 조건 파일(mg77-essay-cond-v1)을 '조건 파일 올리기'로 올림 → meta id 'WC_'+교재id, { kind:'wrcond', matId, conds:{ 문장id: 조건 } } (동기화)
+       조건 = { en(만들 때의 문장), easy:{ chunks, rules }, hard:{ chunks, rules, words }, deduct:[{ t, p }], point }
+       문장 글자를 고치면 en 이 달라져 그 조건은 무효 (문장 옆 '조건 다시 필요') → 다시 추출해서 만들어 올림
+       추출하기의 '조건 없는 문장만' = 조건이 없거나 무효인 문장만 내보냄
    ========================================================= */
 const Essays = {
   matId: '',              // 지금 보고 있는 교재
@@ -34,6 +39,47 @@ const Essays = {
   nSents(groups) { return groups.reduce((n, g) => n + (g.sents || []).length, 0); },
   // 탭 옆 숫자: 서술형 문장이 등록된 교재 수
   count() { return Store.where('meta', r => r.kind === 'wrset' && this.okMat(NP.mat(r.matId)) && this.nSents(r.groups || []) > 0).length; },
+  /* ---------- 서술형 조건 (모의 시험 서술형 영작용) ---------- */
+  COND_FORMAT: 'mg77-essay-cond-v1',
+  cid(matId) { return 'WC_' + matId; },
+  conds(matId) { const r = Store.get('meta', this.cid(matId)); return r && r.kind === 'wrcond' && r.conds ? r.conds : {}; },
+  // 지금 문장 글자와 같을 때만 유효
+  condOf(matId, sid, en) { const c = this.conds(matId)[sid]; return c && c.en === en ? c : null; },
+  condState(matId, s) { const c = this.conds(matId)[s.id]; return !c ? 'none' : (c.en === s.en ? 'ok' : 'stale'); },
+  okChunks(v) { return !!v && Array.isArray(v.chunks) && v.chunks.length > 0 && v.chunks.every(x => typeof x === 'string' && x.trim()) && (!v.rules || (Array.isArray(v.rules) && v.rules.every(x => typeof x === 'string'))); },
+  async uploadCond(files) {
+    // 문장 id → { matId, en }
+    const where = new Map();
+    Store.where('meta', r => r.kind === 'wrset').forEach(r => (r.groups || []).forEach(g => (g.sents || []).forEach(s => where.set(s.id, { matId: r.matId, en: s.en }))));
+    const put = new Map(), bad = [];
+    let ok = 0, unknown = 0, changed = 0, broken = 0;
+    for (const f of files) {
+      let d = null;
+      try { d = JSON.parse(await f.text()); } catch (e) { d = null; }
+      if (!d || d.format !== this.COND_FORMAT || !Array.isArray(d.items)) { bad.push(f.name); continue; }
+      d.items.forEach(it => {
+        if (!it || typeof it.id !== 'string' || typeof it.en !== 'string' || !this.okChunks(it.easy) || (it.hard && !this.okChunks(it.hard))) { broken++; return; }
+        const w = where.get(it.id);
+        if (!w) { unknown++; return; }
+        if (w.en !== it.en) { changed++; return; }
+        if (!put.has(w.matId)) put.set(w.matId, Object.assign({}, this.conds(w.matId)));
+        const deduct = (Array.isArray(it.deduct) ? it.deduct : []).filter(x => x && (typeof x === 'string' || typeof x.t === 'string'))
+          .map(x => typeof x === 'string' ? x : { t: x.t, p: +x.p || 0 });
+        put.get(w.matId)[it.id] = { en: it.en, easy: { chunks: it.easy.chunks, rules: it.easy.rules || [] },
+          hard: it.hard ? { chunks: it.hard.chunks, rules: it.hard.rules || [], words: +it.hard.words || 0 } : null,
+          deduct, point: typeof it.point === 'string' ? it.point : '', at: new Date().toISOString() };
+        ok++;
+      });
+    }
+    put.forEach((conds, matId) => Store.put('meta', { id: this.cid(matId), kind: 'wrcond', matId, conds, updatedAt: new Date().toISOString() }));
+    const msg = [`조건 ${ok}문장 저장`];
+    if (changed) msg.push(`문장이 바뀌어 건너뜀 ${changed}`);
+    if (unknown) msg.push(`없는 문장 ${unknown}`);
+    if (broken) msg.push(`형식 오류 ${broken}`);
+    if (bad.length) msg.push(`조건 파일이 아님: ${bad.join(', ')}`);
+    toast(msg.join(' · '));
+    if (ok) App.render();
+  },
   // 이 탭에서 쓰는 교재: 시험 교재 전체에서 중등 교과서만 뺌 (변형문제 탭과 같은 규칙 Banks.isMidText · 부교재는 그대로)
   okMat(m) { return !!m && !(m.type === 'text' && Banks.isMidText(m)); },
   mats() { return NP.sortMats(NP.examMats()).filter(m => this.okMat(m)); },
@@ -83,12 +129,14 @@ const Essays = {
     let h = Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-wrmat style="min-width:280px"><option value="">교재를 고르세요</option>${mocks.length ? `<optgroup label="${MAT_TYPE.mock}">${mocks.map(opt).join('')}</optgroup>` : ''}${Banks.textMats().map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => uopt(t, u)).join('')}</optgroup>`).join('')}${subs.length ? `<optgroup label="${MAT_TYPE.sub}">${subs.map(opt).join('')}</optgroup>` : ''}</select>
       <span class="muted small">고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트 · 부교재(강별)도 등록할 수 있어요</span><span style="flex:1"></span>
-      <button class="btn primary" data-wa="print">인쇄</button><button class="btn" data-wa="extract" title="고른 문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 서술형 문제를 만들 때 씁니다">추출하기</button></div>`;
+      <button class="btn primary" data-wa="print">인쇄</button><button class="btn" data-wa="extract" title="고른 문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 서술형 조건을 만들 때 씁니다">추출하기</button><button class="btn" data-wa="condup" title="Claude가 만든 서술형 조건 파일(.json)을 올립니다 — 모의 시험 서술형 영작에 씀">조건 파일 올리기</button>
+      <input type="file" data-wrcfile accept=".json,application/json" multiple hidden></div>`;
     if (!m) h += this.overviewHtml(mats);
     else h += this.matHtml(m);
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
+      if (e.target.matches('[data-wrcfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.uploadCond(fs); return; }
       if (e.target.matches('[data-wrmat]')) {
         const v = e.target.value, i = v.indexOf(Banks.GSEP);   // 교과서 과: 교재id.단위id → 그 교재 + 그 과 칩
         if (i < 0) this.matId = v;
@@ -152,12 +200,16 @@ const Essays = {
         <button type="button" class="btn sm ghost" data-wa="gren">이름 수정</button>`}
       <span style="flex:1"></span><button type="button" class="btn sm" data-wa="sadd">+ 문장</button><button type="button" class="btn sm ghost danger" data-wa="gdel">항목 삭제</button></div>
       ${ss.length ? `<ol class="wx-sl">${ss.map((s, j) => `<li class="wx-s" data-s="${s.id}"><span class="wx-sn">${j + 1}</span>
-        <div class="wx-st" data-wa="sedit" title="눌러서 수정"><div class="wx-en">${esc(s.en)}</div><div class="wx-ko">${esc(s.ko)}</div></div>
+        <div class="wx-st" data-wa="sedit" title="눌러서 수정"><div class="wx-en">${esc(s.en)}</div><div class="wx-ko">${esc(s.ko)}</div>${this.condBadge(m.id, s)}</div>
         <div class="wx-sa"><button type="button" class="icon-btn" data-wa="sup" title="위로" ${j ? '' : 'disabled'}>↑</button><button type="button" class="icon-btn" data-wa="sdn" title="아래로" ${j < ss.length - 1 ? '' : 'disabled'}>↓</button>
         <button type="button" class="icon-btn" data-wa="sdel" title="삭제">✕</button></div></li>`).join('')}</ol>`
         : '<div class="small muted" style="margin-top:6px">문장이 없습니다. “+ 문장”으로 추가하세요.</div>'}</div>`;
   },
 
+  condBadge(matId, s) {
+    const st = this.condState(matId, s);
+    return st === 'ok' ? '<span class="wx-cond ok">서술형 조건 ✓</span>' : st === 'stale' ? '<span class="wx-cond stale">조건 다시 필요 (문장을 고침)</span>' : '<span class="wx-cond">조건 없음</span>';
+  },
   onClick(e, main) {
     if (Variants.commonClick(e, main)) return;
     const go = e.target.closest('tr[data-wrgo]');
@@ -169,6 +221,7 @@ const Essays = {
     const a = b.dataset.wa, m = NP.mat(this.matId);
     if (a === 'print') { this.openPrint(); return; }
     if (a === 'extract') { this.openExtract(); return; }
+    if (a === 'condup') { const fi = $('[data-wrcfile]', main); if (fi) fi.click(); return; }
     if (!m) return;
     if (a === 'addnum') { this.addNum(main); return; }
     if (a === 'gadd') { this.addGroup(m); return; }
@@ -508,6 +561,8 @@ const Essays = {
      ========================================================= */
   exFormat: 'mg77-essay-src-v1',
   exExamId: '',
+  exNoCond: false,        // 조건 없는 문장만 (조건 없음 · 다시 필요)
+  exSents(m, g) { return this.exNoCond ? g.sents.filter(s => this.condState(m.id, s) !== 'ok') : g.sents; },
   // 진행 중인 학교 시험 중 서술형 문장이 있는 교재가 범위에 든 것
   exExams() {
     const has = new Set(this.printMats().map(x => x.m.id));
@@ -527,7 +582,7 @@ const Essays = {
   },
   exSumText() {
     let ng = 0, ns = 0;
-    this.printMats().forEach(({ gs }) => gs.forEach(g => { if (this.sel.has(g.id)) { ng++; ns += g.sents.length; } }));
+    this.printMats().forEach(({ m, gs }) => gs.forEach(g => { if (this.sel.has(g.id)) { const n = this.exSents(m, g).length; if (n) { ng++; ns += n; } } }));
     return ng ? `${ng}개 항목 · ${ns}문장을 추출해요.` : '추출할 항목을 고르세요.';
   },
   exData() {
@@ -535,6 +590,8 @@ const Essays = {
     const groups = [];
     this.printMats().forEach(({ m, gs }) => gs.forEach(g => {
       if (!this.sel.has(g.id)) return;
+      const ss = this.exSents(m, g);
+      if (!ss.length) return;
       const mock = this.isMock(m);
       const r = { matId: m.id, type: m.type, typeName: MAT_TYPE[m.type], mat: NP.matName(m) };
       if (m.year) r.year = m.year;
@@ -542,7 +599,7 @@ const Essays = {
       if (m.grade) r.grade = gradeLabel(m.grade);
       if (mock) r.num = g.num; else { r.unit = this.unitLabel(m, g); r.part = g.name; }
       r.label = `${NP.shortName(m)} ${this.gLabel(m, g)}`;
-      r.sents = g.sents.map((s, j) => ({ id: s.id, no: j + 1, en: s.en, ko: s.ko }));
+      r.sents = ss.map(s => ({ id: s.id, no: g.sents.indexOf(s) + 1, en: s.en, ko: s.ko }));
       groups.push(r);
     }));
     return {
@@ -553,7 +610,7 @@ const Essays = {
   },
   exDownload() {
     const d = this.exData();
-    if (!d.nSents) { toast('추출할 항목을 고르세요.'); return false; }
+    if (!d.nSents) { toast(this.exNoCond ? '고른 항목에 조건 없는 문장이 없어요.' : '추출할 항목을 고르세요.'); return false; }
     const ex = this.exExamId ? Store.get('exams', this.exExamId) : null;
     const tag = ex ? `${schoolShort(ex.school)}${gradeLabel(ex.grade)}_${ex.year}-${ex.semester}${EXAM_KIND[ex.kind] || ''}` : `${d.nSents}문장`;
     const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
@@ -576,6 +633,7 @@ const Essays = {
         ${exs.length ? `<label class="pr-fld"><span>학교 시험 범위로 고르기</span><select data-wxexam style="width:100%"><option value="">직접 고르기</option>${exs.map(e => `<option value="${esc(e.id)}" ${e.id === this.exExamId ? 'selected' : ''}>${esc(this.exExamLabel(e))}</option>`).join('')}</select></label>` : ''}
         <div class="wx-psbtn" style="margin-top:8px"><button type="button" class="btn sm" data-wxa="all">전체 선택</button><button type="button" class="btn sm" data-wxa="none">선택 해제</button></div>
         <div class="wx-pslist wx-exlist" data-wrsel>${this.selHtml()}</div>
+        <label class="chk pr-chk" style="margin-top:6px"><input type="checkbox" data-wxnocond ${this.exNoCond ? 'checked' : ''}>조건 없는 문장만 (서술형 조건을 아직 안 만들었거나 문장을 고친 것)</label>
         <p class="pr-hint" data-wxsum>${esc(this.exSumText())}</p>
         <p class="pr-hint">교재 · 연도 · 번호(과·강) · 문장 · 해석이 JSON 파일로 저장돼요. 인쇄 창과 같은 선택을 써요.</p></div>`;
     Modal.open({
@@ -602,6 +660,8 @@ const Essays = {
             const x = this.printMats().find(y => y.m.id === t.dataset.wsm);
             if (x) x.gs.forEach(g => { if (t.checked) this.sel.add(g.id); else this.sel.delete(g.id); });
             refresh();
+          } else if (t.matches('[data-wxnocond]')) {
+            this.exNoCond = t.checked; refresh();
           } else if (t.matches('[data-wxexam]')) {
             this.exExamId = t.value;
             const ex = t.value ? Store.get('exams', t.value) : null;
@@ -777,6 +837,9 @@ const Essays = {
 .wx-en { font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .wx-ko { color: var(--ink-soft); font-size: 13.5px; line-height: 1.5; margin-top: 2px; overflow-wrap: anywhere; }
 .wx-sa { flex: none; display: flex; gap: 2px; }
+.wx-cond { display: inline-block; margin-top: 3px; font-size: 11.5px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); color: var(--ink-mute); }
+.wx-cond.ok { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+.wx-cond.stale { color: var(--danger, #c62828); border-color: var(--danger, #c62828); }
 /* 인쇄 창 */
 .mg-modal.wx-pmodal { width: min(1280px, 96vw); }
 .wx-pmodal .mg-modal-body { height: calc(100vh - 150px); overflow: hidden; padding: 12px 14px; }

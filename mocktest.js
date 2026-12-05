@@ -16,6 +16,11 @@
    · 변형 비율 0 / 30 / 50% : 시험 문항 중 변형 지문(약·중·강) 문항의 비율 (변형이 있는 유형만)
    · 고르는 순서: 기록 안 된 문항 → 같은 자리(slot) 겹치지 않게 → 빈칸은 핵심형 먼저 → 정답 번호 ①~⑤ 고르게. 같은 선택 → 늘 같은 결과 ("다시 뽑기"로 바꿈)
    · 종이·인쇄는 Banks 것을 그대로 씀 (유형 순서 = 모의고사 번호 순서, 같은 지문 두 문항은 붙지 않게)
+   · 서술형 (2026-12-05, essaytest.js): 틀에 서술형 유형별 문항 수 ecounts · 서술형 총점 epts · 영작 어려운 버전 ehard 를 함께 저장
+       뽑기 = 서술형이 먼저 지문을 잡음 (한 지문 = 시험지 전체에서 한 문항) → 객관식은 남은 지문으로 (위 규칙 그대로)
+       기록에 서술형 키 ekeys · 재료 esrc(문장 id · 은행 문항 키, 다음 뽑기 때 피함) · escores 도 남김
+       인쇄 한 부 = 객관식 문제 → 서술형 문제 (+빈 면) → 객관식 해설 → 서술형 정답·채점 기준 (+빈 면)
+       틀이 없을 때 기본 = 객관식 22문항 80점 + 서술형 4문항 20점. 예전에 저장한 틀(서술형 칸 없음)은 서술형 0으로 그대로
    ========================================================= */
 const MockTest = {
   FAM: { grammar: 'A', gbox: 'A', vocab: 'A', vbox: 'A', blank: 'A', irrelevant: 'A', order: 'A', insert: 'A',
@@ -30,6 +35,10 @@ const MockTest = {
           grammar: 0.3, blank: 0.3, order: 0.3, insert: 0.3, summary: 0.3 },
   VAR_ADD: { v1: 0.1, v2: 0.15, v3: 0.2 },
   pts: 100,               // 지금 화면의 총점 (0이면 배점 없음)
+  PT_DEF_NEW: 80,         // 틀이 없을 때 객관식 총점 (서술형 20점과 합쳐 100)
+  ecounts: null,          // 서술형 유형별 문항 수 (EssayTest.TYPES)
+  epts: 20,               // 서술형 총점 (0이면 배점 없음)
+  ehard: false,           // 영작 어려운 버전
 
   examId: '',
   school: '',             // 틀·기록에 쓰는 학교·학년 (예: '주성고 고2')
@@ -54,7 +63,14 @@ const MockTest = {
   },
   hist(school) { return Store.where('meta', r => r.kind === 'mxhist' && r.school === school).sort((a, b) => String(b.at).localeCompare(String(a.at))); },
   total(c) { return Object.values(c || {}).reduce((n, v) => n + (+v || 0), 0); },
-  loadCounts() { const t = this.tplOf(this.school); this.counts = Object.assign({}, t ? t.counts : this.DEFAULT); this.pts = t && t.pts != null ? +t.pts : this.PT_DEF; },
+  loadCounts() {
+    const t = this.tplOf(this.school);
+    this.counts = Object.assign({}, t ? t.counts : this.DEFAULT);
+    this.pts = t ? (t.pts != null ? +t.pts : this.PT_DEF) : this.PT_DEF_NEW;
+    this.ecounts = Object.assign({}, t ? (t.ecounts || {}) : EssayTest.DEFAULT);
+    this.epts = t ? (t.epts != null ? +t.epts : 0) : EssayTest.PT_DEF;
+    this.ehard = t ? !!t.ehard : false;
+  },
 
   /* ---------- 배점 ---------- */
   // items(인쇄 순서) → { scores:[점수] | null, err } — 계단식 (사용자 2026-12-03)
@@ -109,15 +125,17 @@ const MockTest = {
   capHtml() {
     if (!this.sel.size) return '';
     const c = this.capInfo();
+    const et = EssayTest.total(this.ecounts);
     return `지문 ${c.n}개 · 두 번 쓸 수 있는 지문 ${c.dbl}개 → 이 범위로 낼 수 있는 최대 <b>${c.max}문항</b>`
+      + (et ? ` <span class="small soft">(서술형 ${et}문항이 지문 ${et}개를 먼저 써서, 객관식은 그만큼 줄어요)</span>` : '')
       + (c.dbl ? ` <span class="small soft">(두 번 쓰는 지문은 대의형 + 일치·불일치 짝일 때만이라, 어법·빈칸 같은 글자형을 넣을수록 실제로는 줄어요)</span>` : '');
   },
   warnHtml(c) {
     if (!c) return '';
-    const tot = this.total(this.counts);
+    const tot = this.total(this.counts) + EssayTest.total(this.ecounts);
     const over = Banks.TYPES.filter(([t]) => (+this.counts[t] || 0) > c.per[t]).map(([, nm]) => nm);
     const out = [];
-    if (tot > c.max) out.push(`최대 ${c.max}문항이라 ${tot}문항은 다 못 채워요.`);
+    if (tot > c.max) out.push(`최대 ${c.max}문항이라 객관식+서술형 ${tot}문항은 다 못 채워요.`);
     if (over.length) out.push(`${over.join('·')}은(는) 범위에 있는 지문보다 많아요.`);
     return out.join(' ');
   },
@@ -135,7 +153,10 @@ const MockTest = {
 
   build() {
     const rnd = Inserts.rng(this.seed * 13 + 5);
-    const ps = this.passages();
+    // 서술형 먼저: 서술형이 잡은 지문은 객관식에서 뺌 (한 지문 = 시험지 전체에서 한 문항)
+    const all = this.passages();
+    const es = EssayTest.pick(this, all);
+    const ps = all.filter(p => !es.occ.has(p.gk));
     const used = new Set();
     if (this.skipUsed && this.school) this.hist(this.school).forEach(h => (h.keys || []).forEach(k => used.add(k)));
     ps.forEach(p => { p.types = new Set(p.items.map(x => x.type)); p.got = []; p.r = rnd(); });
@@ -235,7 +256,8 @@ const MockTest = {
     const doubles = ps.filter(p => p.got.length > 1).map(p => `${Banks.gShort(p.m)} ${Banks.numLabel(p.m, p.num)} (${p.got.map(t => Banks.tName(t)).join(' + ')})`);
     const sr = this.scoreItems(picked, this.pts, this.seed);
     this._last = { items: picked, target, got, doubles, nPass: ps.length, short: this.total(target) - picked.length, reused, nVar: picked.filter(x => x.v !== 'orig').length, ansCnt, overlapLeft,
-                   scores: sr.scores, ptErr: sr.err, ptTotal: this.pts };
+                   scores: sr.scores, ptErr: sr.err, ptTotal: this.pts,
+                   essays: es.items, erep: es.rep, escores: EssayTest.scores(es.items, this.epts), eptTotal: this.epts, ehard: this.ehard };
     return this._last;
   },
   // 대의형 정답(요약은 두 낱말)의 내용어 중 일치·불일치 진술문 하나에 들어 있는 비율의 최대값
@@ -264,8 +286,13 @@ const MockTest = {
       scores = items.map(x => sm.get(x.key));
       if (items.length !== (h.keys || []).length) ptTotal = Math.round(scores.reduce((a, v) => a + v, 0) * 10) / 10;
     } else if (h.pts == null) { const sr = this.scoreItems(items, this.pts, 1); scores = sr.scores; ptErr = sr.err; }
+    // 서술형: 기록한 키로 다시 조립 (점수는 기록 그대로, 빠진 문항이 있으면 지금 총점으로 다시 나눔)
+    const essays = EssayTest.fromKeys(h.ekeys || [], !!h.ehard);
+    let escores = null, eptTotal = h.epts != null ? +h.epts : 0;
+    if (Array.isArray(h.escores) && h.escores.length === essays.length && essays.length === (h.ekeys || []).length) escores = h.escores.slice();
+    else escores = EssayTest.scores(essays, eptTotal);
     this._last = { items, target: {}, got, doubles: [], nPass: 0, short: 0, reused: 0, missing: (h.keys || []).length - items.length, nVar: items.filter(x => x.v !== 'orig').length, fixed: true,
-                   scores, ptErr, ptTotal };
+                   scores, ptErr, ptTotal, essays, escores, eptTotal, ehard: !!h.ehard, emissing: (h.ekeys || []).length - essays.length };
     return this._last;
   },
 
@@ -276,7 +303,7 @@ const MockTest = {
     const dm = Banks.dataMats();
     if (!dm.length) { toast('모의 시험에 쓸 변형문제가 없습니다. 먼저 파일을 올리세요.'); return; }
     const K = Prints.kit;
-    Banks.loadSet(); K.ensureAssets(); Banks.ensureCss();
+    Banks.loadSet(); K.ensureAssets(); Banks.ensureCss(); EssayTest.ensureCss();
     if (this.examId && !Store.get('exams', this.examId)) this.examId = '';
     const live = new Set(); dm.forEach(d => d.its.forEach(x => live.add(x.gk)));
     [...this.sel].forEach(k => { if (!live.has(k)) this.sel.delete(k); });
@@ -284,6 +311,7 @@ const MockTest = {
     this.fixed = null;
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
+        <div class="pr-sec"><button type="button" class="btn sm mx-help" data-mxa="help" title="모의 시험·서술형 사용 안내">? 사용 안내</button></div>
         <div class="pr-sec"><h2>시험 범위</h2>
           <div style="margin-bottom:6px" data-mxexamw>${Banks.examSelHtml(this.examId, Banks.examListBk()).replace('data-bkexam', 'data-mxexam')}</div>
           <div class="wx-psbtn"><button type="button" class="btn sm" data-mxa="all">전체 선택</button><button type="button" class="btn sm" data-mxa="none">선택 해제</button></div>
@@ -350,11 +378,14 @@ const MockTest = {
           else if (a === 'save') this.saveSet(b);
           else if (a === 'date-clear') { Banks.pr.date = ''; $('[data-mp-date]', b).value = ''; upd(); }
           else if (a === 'print') this.doPrint(b);
+          else if (a === 'help') EssayTest.help();
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
           if (t.matches('[data-mxc]')) { const v = Math.max(0, Math.min(20, parseInt(t.value, 10) || 0)); this.counts[t.dataset.mxc] = v; $('[data-mxtot]', b).textContent = this.total(this.counts); this.updateCap(b); this.fixed = null; upd(); }
           else if (t.matches('[data-mxpts]')) { this.pts = Math.max(0, Math.min(200, Math.round((parseFloat(t.value) || 0) * 10) / 10)); this.fixed = null; upd(); }
+          else if (t.matches('[data-mxe]')) { this.ecounts[t.dataset.mxe] = Math.max(0, Math.min(10, parseInt(t.value, 10) || 0)); const et = $('[data-mxetot]', b); if (et) et.textContent = EssayTest.total(this.ecounts); this.updateCap(b); this.fixed = null; upd(); }
+          else if (t.matches('[data-mxepts]')) { this.epts = Math.max(0, Math.min(100, parseInt(t.value, 10) || 0)); this.fixed = null; upd(); }
           else if (t.matches('[data-mp-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-mp-date]')) { Banks.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
         });
@@ -377,6 +408,7 @@ const MockTest = {
           } else if (t.matches('[data-mxschool]')) { this.school = t.value; this.loadCounts(); refreshSchool(); }
           else if (t.matches('[name="mx-ratio"]')) { this.ratio = +t.value; this.fixed = null; upd(); }
           else if (t.matches('[data-mxskip]')) { this.skipUsed = t.checked; this.fixed = null; upd(); }
+          else if (t.matches('[data-mxehard]')) { this.ehard = t.checked; this.fixed = null; upd(); }
           else if (t.matches('[data-mp-duplex]')) { Banks.set.duplex = t.checked; Banks.saveSet(); upd(); }
         });
         this.prevBuild(b, md);
@@ -405,20 +437,27 @@ const MockTest = {
     const c = this.sel.size ? this.capInfo() : null;
     return `<div class="mx-tpl">${Banks.TYPES.map(([t, nm]) => { const over = !!c && (+this.counts[t] || 0) > c.per[t];
         return `<label class="mx-tc"><span>${esc(nm)} <small class="mx-max${over ? ' mx-over' : ''}" data-mxmax="${t}">${c ? `최대 ${c.per[t]}` : ''}</small></span><input type="number" min="0" max="20" step="1" value="${+this.counts[t] || 0}" data-mxc="${t}"${over ? ' class="mx-over"' : ''}></label>`; }).join('')}</div>
-      <div class="mx-tplb"><span class="small">합계 <b data-mxtot>${this.total(this.counts)}</b>문항</span><span style="flex:1"></span>
-        <label class="mx-pts small">총점 <input type="number" min="0" max="200" step="0.1" value="${+this.pts || 0}" data-mxpts aria-label="총점">점</label></div>
+      <div class="mx-tplb"><span class="small">객관식 <b data-mxtot>${this.total(this.counts)}</b>문항</span><span style="flex:1"></span>
+        <label class="mx-pts small">총점 <input type="number" min="0" max="200" step="0.1" value="${+this.pts || 0}" data-mxpts aria-label="객관식 총점">점</label></div>
+      <div class="mx-esec"><div class="mx-eh">서술형</div>
+        <div class="mx-tpl">${EssayTest.TYPES.map(([t, nm]) => `<label class="mx-tc" title="${esc(nm)}"><span>${esc(EssayTest.tName(t))}</span><input type="number" min="0" max="10" step="1" value="${+(this.ecounts || {})[t] || 0}" data-mxe="${t}"></label>`).join('')}</div>
+        <div class="mx-tplb"><span class="small">서술형 <b data-mxetot>${EssayTest.total(this.ecounts)}</b>문항</span><span style="flex:1"></span>
+          <label class="mx-pts small">총점 <input type="number" min="0" max="100" step="1" value="${+this.epts || 0}" data-mxepts aria-label="서술형 총점">점</label></div>
+        <label class="chk pr-chk" style="margin-top:4px"><input type="checkbox" data-mxehard ${this.ehard ? 'checked' : ''}>영작 어려운 버전 (보기는 핵심어만 · 조건 추가 · 단어 수 지정)</label>
+        <p class="pr-hint">영작은 서술형 탭에 넣어 둔 내 문장으로만 나와요 (지문 속으로 못 내면 단문, 문장이 없으면 다른 서술형으로 대신). 배점은 정수로 유형 비율대로 나눠요.</p></div>
       <div class="mx-tplb"><span style="flex:1"></span>
         <button type="button" class="btn sm" data-mxa="tplreset">되돌리기</button>
         ${this.school ? `<button type="button" class="btn sm" data-mxa="tplsave">${saved ? '이 학교·학년 틀 덮어쓰기' : '이 학교·학년 틀로 저장'}</button>` : ''}
         ${saved ? '<button type="button" class="btn sm ghost danger" data-mxa="tpldel">틀 삭제</button>' : ''}</div>
       <p class="pr-hint">배점은 평균(총점 ÷ 문항 수) ±${this.PT_SPREAD}점 안에서 0.1점 계단으로 고르게 나눠 합을 총점에 맞춰요. 쉬운 유형은 낮은 칸, 어려운 유형·변형 문항은 높은 칸 — 순서에는 무작위가 섞여요 ("다시 뽑기"로 바뀜). 총점을 0으로 두면 배점 없이 나와요.</p>
       <p class="mx-warn" data-mxwarn>${esc(this.warnHtml(c))}</p>
-      <p class="pr-hint">${this.school ? (saved ? `${esc(this.school)} 틀 (저장됨)` : `${esc(this.school)}은(는) 저장된 틀이 없어 기본 틀(22문항)로 시작했어요. 숫자를 고치고 저장하면 다음부터 그 틀을 써요.`) : '기본 틀(22문항)이에요. 학교 시험이나 학교·학년을 고르면 그 틀을 쓰고 저장할 수 있어요.'} 지문이 모자라면 답이 새지 않는 쪽을 먼저 지키고, 문항 수는 다른 유형으로 채워요.</p>`;
+      <p class="pr-hint">${this.school ? (saved ? `${esc(this.school)} 틀 (저장됨)` : `${esc(this.school)}은(는) 저장된 틀이 없어 기본 틀(객관식 22문항 80점 + 서술형 4문항 20점)로 시작했어요. 숫자를 고치고 저장하면 다음부터 그 틀을 써요.`) : '기본 틀(객관식 22문항 80점 + 서술형 4문항 20점)이에요. 학교 시험이나 학교·학년을 고르면 그 틀을 쓰고 저장할 수 있어요.'} 지문이 모자라면 답이 새지 않는 쪽을 먼저 지키고, 문항 수는 다른 유형으로 채워요.</p>`;
   },
   saveTpl(b) {
     if (!this.school) return;
     const had = !!this.tplOf(this.school);
-    Store.put('meta', { id: this.tplId(this.school), kind: 'mxtpl', school: this.school, counts: Object.assign({}, this.counts), pts: +this.pts || 0, updatedAt: new Date().toISOString() });
+    Store.put('meta', { id: this.tplId(this.school), kind: 'mxtpl', school: this.school, counts: Object.assign({}, this.counts), pts: +this.pts || 0,
+      ecounts: Object.assign({}, this.ecounts), epts: +this.epts || 0, ehard: !!this.ehard, updatedAt: new Date().toISOString() });
     toast(`${this.school} 틀을 ${had ? '덮어썼습니다' : '저장했습니다'}`);
     $('[data-mxschool]', b).innerHTML = this.schoolOpts();
     $('[data-mxtpl]', b).innerHTML = this.tplHtml();
@@ -455,7 +494,7 @@ const MockTest = {
     const n = new Set([].concat(...hs.map(h => h.keys || []))).size;
     if (!hs.length) return `<p class="pr-hint">${esc(this.school)}: 아직 기록한 세트가 없어요. 마음에 드는 세트를 “이 세트 기록”으로 남기면 다음부터 그 문항은 빼고 골라요.</p>`;
     return `<p class="pr-hint">${esc(this.school)}: 기록 ${hs.length}세트 · ${n}문항</p><div class="mx-hist">${hs.map(h => `<div class="mx-hr${this.fixed && this.fixed.id === h.id ? ' on' : ''}">
-        <span class="mx-hn">${esc(String(h.at || '').slice(0, 10))} · ${h.total || (h.keys || []).length}문항${h.pts && Array.isArray(h.scores) ? ` · ${+h.pts}점` : ''}${h.title ? ` · ${esc(h.title)}` : ''}</span>
+        <span class="mx-hn">${esc(String(h.at || '').slice(0, 10))} · ${h.total || (h.keys || []).length}문항${(h.ekeys || []).length ? ` + 서술형 ${h.ekeys.length}` : ''}${h.pts && Array.isArray(h.scores) ? ` · ${+h.pts}점` : ''}${h.title ? ` · ${esc(h.title)}` : ''}</span>
         <button type="button" class="btn sm" data-mxh="show" data-id="${esc(h.id)}">다시 인쇄</button><button type="button" class="btn sm ghost danger" data-mxh="del" data-id="${esc(h.id)}">삭제</button></div>`).join('')}</div>`;
   },
   async histAction(act, id, b, upd) {
@@ -472,12 +511,15 @@ const MockTest = {
     if (!this.school) { toast('기록하려면 학교 틀에서 학교·학년을 고르세요.'); return; }
     if (this.fixed) { toast('이미 기록한 세트예요.'); return; }
     const r = this._last;
-    if (!r || !r.items.length) { toast('기록할 세트가 없어요.'); return; }
+    if (!r || (!r.items.length && !(r.essays || []).length)) { toast('기록할 세트가 없어요.'); return; }
     const ex = this.examId ? Store.get('exams', this.examId) : null;
     const title = ex ? `${ex.year}년 ${ex.semester}학기 ${EXAM_KIND[ex.kind] || ''}`.trim() : '';
-    if (!await confirmDlg(`지금 세트(${r.items.length}문항)를 ${this.school} 출제 기록으로 남길까요?\n다음부터 이 학교로 뽑을 때는 이 문항들을 빼고 골라요.`, '기록')) return;
+    const ne = (r.essays || []).length;
+    if (!await confirmDlg(`지금 세트(객관식 ${r.items.length}문항${ne ? ` + 서술형 ${ne}문항` : ''})를 ${this.school} 출제 기록으로 남길까요?\n다음부터 이 학교로 뽑을 때는 이 문항들을 빼고 골라요.`, '기록')) return;
     const rec = { id: uid('MXH'), kind: 'mxhist', school: this.school, title, at: new Date().toISOString(), keys: r.items.map(x => x.key), ratio: this.ratio, total: r.items.length,
-                  pts: r.scores ? r.ptTotal : 0, scores: r.scores ? r.scores.slice() : null };
+                  pts: r.scores ? r.ptTotal : 0, scores: r.scores ? r.scores.slice() : null,
+                  ekeys: (r.essays || []).map(e => e.key), esrc: [].concat(...(r.essays || []).map(e => e.srcKeys || [])),
+                  escores: r.escores ? r.escores.slice() : null, epts: r.escores ? r.eptTotal : 0, ehard: !!r.ehard };
     Store.put('meta', rec);
     this.fixed = { id: rec.id, keys: rec.keys, scores: rec.scores, pts: rec.pts };
     toast('출제 기록을 남겼습니다');
@@ -499,8 +541,33 @@ const MockTest = {
     const lo = Math.min(...v), hi = Math.max(...v);
     return lo === hi ? lo.toFixed(1) : `${lo.toFixed(1)}~${hi.toFixed(1)}`;
   },
+  // 서술형 배정 결과 (표 + 알림)
+  erepHtml(r) {
+    const es = r.essays || [], rp = r.erep;
+    if (!es.length && !(rp && EssayTest.total(rp.target))) return '';
+    const sc = r.escores;
+    let h = '';
+    if (rp && !r.fixed) {
+      const ts = EssayTest.TYPES.map(([t]) => t).concat(['sg']).filter(t => rp.target[t] || rp.got[t]);
+      h += `<table class="tbl compact mx-rept"><thead><tr><th>서술형</th><th class="num">틀</th><th class="num">나옴</th></tr></thead><tbody>${ts.map(t => {
+        const a = rp.target[t] || 0, g = rp.got[t] || 0;
+        return `<tr class="${a !== g ? 'mx-adj' : ''}"><td>${esc(EssayTest.tName(t))}</td><td class="num">${a}</td><td class="num">${g}</td></tr>`;
+      }).join('')}</tbody></table>`;
+    }
+    const notes = [];
+    if (es.length) notes.push(`서술형 ${es.length}문항: ${es.map((e, i) => `${i + 1}. ${EssayTest.tName(e.type)}${sc ? ` ${sc[i]}점` : ''}`).join(' · ')}${sc ? ` (합 ${sc.reduce((a, v) => a + v, 0)}점)` : ''}`);
+    if (rp && !r.fixed) {
+      if (rp.subs.length) notes.push(`대신 채운 칸: ${rp.subs.map(esc).join(', ')} (영작에 쓸 내 문장이 범위에 없거나 지문이 이미 쓰임)`);
+      if (rp.short) notes.push(`<b>서술형이 틀보다 ${rp.short}문항 적어요</b> — 남은 지문이 없어요. 범위를 넓히거나 틀을 줄이세요.`);
+      if (rp.plain) notes.push(`조건 파일이 없는 문장 ${rp.plain}개는 기본 배열형으로 냈어요 (서술형 탭 추출하기 → 조건 없는 문장만 → Claude → 조건 파일 올리기)`);
+      if (rp.notfound) notes.push(`문장을 지문 글에서 못 찾아 단문으로 낸 것 ${rp.notfound}개 (서술형 탭에서 문장 오타를 확인하세요)`);
+      if (rp.lost.length) notes.push(`교과서 본문에서 못 찾아 쓰지 않은 문장: ${rp.lost.map(esc).join(', ')} (오타를 확인하세요)`);
+    }
+    if (r.emissing) notes.push(`기록한 서술형 중 ${r.emissing}문항은 지금 재료가 없어 빠졌어요.`);
+    return h + notes.map(n => `<p class="pr-hint">${n}</p>`).join('');
+  },
   repHtml(r) {
-    if (r.fixed) { const pn = this.ptNote(r); return `<p class="pr-hint">기록한 세트를 그대로 보여 주는 중이에요${r.missing ? ` (지금 없는 문항 ${r.missing}개는 빠짐 — 은행을 다시 올리면 돌아와요)` : ''}. 새로 뽑으려면 “다시 뽑기”.</p>${pn ? `<p class="pr-hint">${pn}</p>` : ''}`; }
+    if (r.fixed) { const pn = this.ptNote(r); return `<p class="pr-hint">기록한 세트를 그대로 보여 주는 중이에요${r.missing ? ` (지금 없는 문항 ${r.missing}개는 빠짐 — 은행을 다시 올리면 돌아와요)` : ''}. 새로 뽑으려면 “다시 뽑기”.</p>${pn ? `<p class="pr-hint">${pn}</p>` : ''}${this.erepHtml(r)}`; }
     const sc = !!r.scores;
     const rows = Banks.TYPES.filter(([t]) => r.target[t] || r.got[t]).map(([t, nm]) => {
       const a = r.target[t] || 0, g = r.got[t] || 0;
@@ -512,29 +579,46 @@ const MockTest = {
     if (r.short > 0) notes.push(`<b>틀보다 ${r.short}문항 적어요</b> — 지문이 모자라 답이 새지 않게 채울 수 있는 만큼만 냈어요. 범위를 넓히거나 틀을 줄이세요.`);
     if (r.reused) notes.push(`기록된 문항을 다시 쓴 칸 ${r.reused}개 (새 문항이 모자람)`);
     const pn = this.ptNote(r); if (pn) notes.push(pn);
-    return `<table class="tbl compact mx-rept"><thead><tr><th>유형</th><th class="num">틀</th><th class="num">나옴</th>${sc ? '<th class="num">배점</th>' : ''}<th></th></tr></thead><tbody>${rows}</tbody></table>
-      ${notes.map(n => `<p class="pr-hint">${n}</p>`).join('')}`;
+    return `<table class="tbl compact mx-rept"><thead><tr><th>객관식</th><th class="num">틀</th><th class="num">나옴</th>${sc ? '<th class="num">배점</th>' : ''}<th></th></tr></thead><tbody>${rows}</tbody></table>
+      ${notes.map(n => `<p class="pr-hint">${n}</p>`).join('')}${this.erepHtml(r)}`;
   },
   title() {
     const ex = this.examId ? Store.get('exams', this.examId) : null;
     return ex ? `${schoolShort(ex.school)} ${gradeLabel(ex.grade)} ${EXAM_KIND[ex.kind] || ''} 모의 시험`.replace(/\s+/g, ' ') : (this.school ? `${this.school} 모의 시험` : '모의 시험');
   },
-  current() { return this.fixed ? this.fromHist({ keys: this.fixed.keys, scores: this.fixed.scores, pts: this.fixed.pts }) : this.build(); },
+  current() { return this.fixed ? this.fromHist(Store.get('meta', this.fixed.id) || { keys: this.fixed.keys, scores: this.fixed.scores, pts: this.fixed.pts }) : this.build(); },
   ptsArg(r) { return r && r.scores ? { scores: r.scores, total: r.ptTotal } : null; },
 
+  // 한 부 = 객관식 문제 → 서술형 문제 (+빈 면) → 객관식 해설 → 서술형 정답·채점 기준 (+빈 면)
+  async pagesOf(r) {
+    const pg = r.items.length ? await Banks.paginate(r.items, this.title(), 1, this.ptsArg(r)) : { qs: [], ak: [] };
+    const es = r.essays || [];
+    const eg = es.length ? await EssayTest.paginate(es, r.escores, r.eptTotal) : { qs: [], ak: [] };
+    const sheet = (cls, b) => `<div class="pn-sheet ${cls}">${Banks.headHtml('')}${b}</div>`;
+    const blank = { html: '<div class="pn-sheet"></div>', cap: '빈 면 (양면 인쇄용)', blank: true };
+    const out = [];
+    pg.qs.forEach((b, i) => out.push({ html: sheet('in-qs', b), cap: `문제 ${i + 1}/${pg.qs.length}` }));
+    eg.qs.forEach((b, i) => out.push({ html: sheet('in-qs', b), cap: `서술형 ${i + 1}/${eg.qs.length}` }));
+    if (Banks.set.duplex && (pg.qs.length + eg.qs.length) % 2) out.push(blank);
+    pg.ak.forEach((b, i) => out.push({ html: sheet('in-aks', b), cap: `해설 ${i + 1}/${pg.ak.length}` }));
+    eg.ak.forEach((b, i) => out.push({ html: sheet('in-aks', b), cap: `서술형 정답 ${i + 1}/${eg.ak.length}` }));
+    if (Banks.set.duplex && (pg.ak.length + eg.ak.length) % 2) out.push(blank);
+    return { pages: out, nq: pg.qs.length, na: pg.ak.length, neq: eg.qs.length, nea: eg.ak.length };
+  },
   async prevBuild(b, md) {
     const tok = ++this._tok;
     const pv = $('[data-mxpv]', b), sm = $('[data-mxsum]', b), rep = $('[data-mxrep]', b);
     if (!this.fixed && !this.sel.size) { pv.innerHTML = '<div class="wx-pv-empty">시험 범위를 고르세요. (학교 시험을 고르면 범위가 자동으로 골라져요)</div>'; sm.textContent = ''; rep.innerHTML = ''; return; }
-    if (!this.fixed && !this.total(this.counts)) { pv.innerHTML = '<div class="wx-pv-empty">학교 틀의 문항 수를 넣으세요.</div>'; sm.textContent = ''; rep.innerHTML = ''; return; }
+    if (!this.fixed && !this.total(this.counts) && !EssayTest.total(this.ecounts)) { pv.innerHTML = '<div class="wx-pv-empty">학교 틀의 문항 수를 넣으세요.</div>'; sm.textContent = ''; rep.innerHTML = ''; return; }
     const r = this.current();
     rep.innerHTML = this.repHtml(r);
-    if (!r.items.length) { pv.innerHTML = '<div class="wx-pv-empty">고른 범위에서 낼 수 있는 문항이 없어요.</div>'; sm.textContent = ''; return; }
+    const ne = (r.essays || []).length;
+    if (!r.items.length && !ne) { pv.innerHTML = '<div class="wx-pv-empty">고른 범위에서 낼 수 있는 문항이 없어요.</div>'; sm.textContent = ''; return; }
     if (!pv.children.length || $('.wx-pv-empty', pv)) pv.innerHTML = '<div class="wx-pv-empty">미리보기를 만드는 중…</div>';
-    const pg = await Banks.paginate(r.items, this.title(), 1, this.ptsArg(r));
+    const pb = await this.pagesOf(r);
     if (tok !== this._tok || md.closed) return;
-    const pages = Banks.copyPages(pg, '').filter(p => !p.blank);
-    sm.textContent = `${r.items.length}문항 → 문제 ${pg.qs.length}쪽 + 해설 ${pg.ak.length}쪽`;
+    const pages = pb.pages.filter(p => !p.blank);
+    sm.textContent = `객관식 ${r.items.length}문항${ne ? ` + 서술형 ${ne}문항` : ''} → 문제 ${pb.nq + pb.neq}쪽 + 해설·정답 ${pb.na + pb.nea}쪽`;
     const K = Prints.kit, s = 0.36;
     pv.innerHTML = `<div class="wx-pv-h">미리보기 · 한 부 · 누르면 크게 보기</div><div class="wx-pv-grid">${pages.map((p, i) => `<figure class="wx-th in-th" data-mxbig="${i}">
         <div class="wx-thb" style="width:${(K.PAGE_W * s).toFixed(1)}px;height:${(K.PAGE_H * s).toFixed(1)}px"><div style="transform:scale(${s});transform-origin:0 0;width:${K.PAGE_W}px;height:${K.PAGE_H}px">${p.html}</div></div>
@@ -551,11 +635,11 @@ const MockTest = {
 
   async doPrint(b) {
     const r = this._last;
-    if (!r || !r.items.length) { toast('인쇄할 문항이 없습니다.'); return; }
+    if (!r || (!r.items.length && !(r.essays || []).length)) { toast('인쇄할 문항이 없습니다.'); return; }
     // 1부만 만들고 (이름 칸은 빈 줄), 부수는 인쇄창에서 정한다 — 프로그램에서 부수만큼 늘리면 인쇄물이 너무 커짐
-    const pg = await Banks.paginate(r.items, this.title(), 1, this.ptsArg(r));
-    const html = Banks.copyPages(pg, '').map(p => p.html).join('');
-    Prints.kit.printPaper(html, `모의시험_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + Banks.PAPER_CSS);
+    const pb = await this.pagesOf(r);
+    const html = pb.pages.map(p => p.html).join('');
+    Prints.kit.printPaper(html, `모의시험_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + Banks.PAPER_CSS + EssayTest.PAPER_CSS);
   },
 };
 
@@ -584,6 +668,9 @@ const MockTest = {
 .mx-hr { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; }
 .mx-hr.on { border-color: var(--accent); background: var(--accent-soft); }
 .mx-hn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-esec { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.mx-eh { font-weight: 700; font-size: 13.5px; margin-bottom: 6px; color: var(--accent-ink); }
+.mx-help { width: 100%; }
 `;
   document.head.appendChild(st);
 })();
