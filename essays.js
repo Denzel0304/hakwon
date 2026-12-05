@@ -12,6 +12,10 @@
    · 인쇄 (이 탭의 인쇄 창): 여러 교재에서 하위 항목을 고름 → 한 부 = 요약(영문 + 한글) → 따라쓰기 노트(한 장에 2문장)
        양면 프린터 사용: 요약이 홀수 쪽이면 빈 면, 노트가 홀수 쪽이면 빈 면 → 다음 부가 늘 새 종이에서 시작
        종이·머리글(학원명·날짜·이름)·인쇄 방식은 표지+양식(Prints.kit)의 것을 그대로 씀
+   · 교재 고르기 (2026-12-05, 변형문제·제목+동반의어 탭과 같은 모양)
+       모의고사 묶음 → 교과서마다 '교과서 · 교재 이름' 묶음 아래 과별 항목 (Banks.textMats 그대로 — 중등 교과서·단위 없는 교과서는 안 보임) → 부교재 묶음 (예전 그대로, 교재 한 줄)
+       과를 고르면 그 교과서가 열리고 그 과 칩이 선택됨 (값 = 교재id.단위id). 저장은 예전처럼 교재 단위 (WR_교재id)
+       중등 교과서는 목록·인쇄·추출에서도 뺌 (변형문제 탭과 같음, 저장된 문장은 지우지 않음)
    ========================================================= */
 const Essays = {
   matId: '',              // 지금 보고 있는 교재
@@ -29,7 +33,18 @@ const Essays = {
   groupsOf(matId) { const r = this.rec(matId); return (r && Array.isArray(r.groups)) ? r.groups : []; },
   nSents(groups) { return groups.reduce((n, g) => n + (g.sents || []).length, 0); },
   // 탭 옆 숫자: 서술형 문장이 등록된 교재 수
-  count() { return Store.where('meta', r => r.kind === 'wrset' && NP.mat(r.matId) && this.nSents(r.groups || []) > 0).length; },
+  count() { return Store.where('meta', r => r.kind === 'wrset' && this.okMat(NP.mat(r.matId)) && this.nSents(r.groups || []) > 0).length; },
+  // 이 탭에서 쓰는 교재: 시험 교재 전체에서 중등 교과서만 뺌 (변형문제 탭과 같은 규칙 Banks.isMidText · 부교재는 그대로)
+  okMat(m) { return !!m && !(m.type === 'text' && Banks.isMidText(m)); },
+  mats() { return NP.sortMats(NP.examMats()).filter(m => this.okMat(m)); },
+  // 교과서·부교재에서 지금 보고 있는 과·강 (없거나 지워졌으면: 문장이 있는 첫 과 → 첫 과 → 지운 단위 항목)
+  curUnit(m) {
+    const groups = this.groupsOf(m.id), units = m.units || [], ids = units.map(u => u.id);
+    const gone = groups.filter(g => !ids.includes(g.unitId));
+    let cur = this.unitOf[m.id];
+    if (!(cur === '__gone' ? gone.length : ids.includes(cur))) cur = (units.find(u => groups.some(g => g.unitId === u.id)) || units[0] || {}).id || (gone.length ? '__gone' : '');
+    return cur;
+  },
   // 사본을 고쳐서 저장 (하위 항목이 하나도 없으면 기록을 지움)
   edit(matId, fn) {
     const groups = JSON.parse(JSON.stringify(this.groupsOf(matId)));
@@ -57,23 +72,29 @@ const Essays = {
      화면 (서술형 탭)
      ========================================================= */
   render(main) {
-    const mats = NP.sortMats(NP.examMats());
-    if (this.matId && !NP.mat(this.matId)) this.matId = '';
+    const mats = this.mats();
+    if (this.matId && !this.okMat(NP.mat(this.matId))) this.matId = '';
     const m = this.matId ? NP.mat(this.matId) : null;
     const opt = (x) => { const n = this.nSents(this.groupsOf(x.id)); return `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(NP.matName(x))}${n ? ` (${n}문장)` : ''}</option>`; };
+    // 교과서: 변형문제 탭과 같은 '교과서 · 교재 이름' 묶음 → 과별 항목 (값 = 교재id.단위id)
+    const cu = m && m.type === 'text' ? this.curUnit(m) : '';
+    const uopt = (t, u) => { const n = this.nSents(this.groupsOf(t.id).filter(g => g.unitId === u.id)); return `<option value="${t.id}${Banks.GSEP}${u.id}" ${m && m.id === t.id && cu === u.id ? 'selected' : ''}>${esc(Banks.gName(Banks.textGrp(t, u)))}${n ? ` (${n}문장)` : ''}</option>`; };
+    const mocks = mats.filter(x => x.type === 'mock'), subs = mats.filter(x => x.type === 'sub');
     let h = Variants.headHtml() + Variants.tabsHtml();
-    h += `<div class="toolbar"><select data-wrmat style="min-width:280px"><option value="">교재를 고르세요</option>${['mock', 'text', 'sub'].map(t => {
-      const l = mats.filter(x => x.type === t);
-      return l.length ? `<optgroup label="${MAT_TYPE[t]}">${l.map(opt).join('')}</optgroup>` : '';
-    }).join('')}</select>
-      <span class="muted small">고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트</span><span style="flex:1"></span>
+    h += `<div class="toolbar"><select data-wrmat style="min-width:280px"><option value="">교재를 고르세요</option>${mocks.length ? `<optgroup label="${MAT_TYPE.mock}">${mocks.map(opt).join('')}</optgroup>` : ''}${Banks.textMats().map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => uopt(t, u)).join('')}</optgroup>`).join('')}${subs.length ? `<optgroup label="${MAT_TYPE.sub}">${subs.map(opt).join('')}</optgroup>` : ''}</select>
+      <span class="muted small">고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트 · 부교재(강별)도 등록할 수 있어요</span><span style="flex:1"></span>
       <button class="btn primary" data-wa="print">인쇄</button><button class="btn" data-wa="extract" title="고른 문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 서술형 문제를 만들 때 씁니다">추출하기</button></div>`;
     if (!m) h += this.overviewHtml(mats);
     else h += this.matHtml(m);
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
-      if (e.target.matches('[data-wrmat]')) { this.matId = e.target.value; App.render(); }
+      if (e.target.matches('[data-wrmat]')) {
+        const v = e.target.value, i = v.indexOf(Banks.GSEP);   // 교과서 과: 교재id.단위id → 그 교재 + 그 과 칩
+        if (i < 0) this.matId = v;
+        else { this.matId = v.slice(0, i); this.unitOf[this.matId] = v.slice(i + 1); }
+        App.render();
+      }
     };
     main.oninput = null;
     main.onkeydown = (e) => {
@@ -107,8 +128,7 @@ const Essays = {
     // 교과서·부교재: 과·강 고르기 → 하위 항목
     const units = m.units || [], ids = units.map(u => u.id);
     const gone = groups.filter(g => !ids.includes(g.unitId));
-    let cur = this.unitOf[m.id];
-    if (!(cur === '__gone' ? gone.length : ids.includes(cur))) cur = (units.find(u => groups.some(g => g.unitId === u.id)) || units[0] || {}).id || (gone.length ? '__gone' : '');
+    const cur = this.curUnit(m);
     this.unitOf[m.id] = cur;
     const unitWord = m.type === 'sub' ? '강' : '과';
     h += `</div><div class="np-chips wx-units">${units.map(u => {
@@ -337,7 +357,7 @@ const Essays = {
 
   // 인쇄할 수 있는 교재 (문장이 있는 하위 항목이 있는 것) → [{ m, gs:[하위 항목(화면 순서)] }]
   printMats() {
-    return NP.sortMats(NP.examMats()).map(m => ({ m, gs: this.ordered(m, this.groupsOf(m.id)).filter(g => (g.sents || []).length) })).filter(x => x.gs.length);
+    return this.mats().map(m => ({ m, gs: this.ordered(m, this.groupsOf(m.id)).filter(g => (g.sents || []).length) })).filter(x => x.gs.length);
   },
   // 고른 하위 항목의 문장 (교재 순서 → 항목 순서 → 문장 순서)
   // no: 한 항목(18번·본문 4 등) 안에 문장이 2개 이상일 때만 그 항목 안의 번호 1, 2, … (1개면 번호 없음)
