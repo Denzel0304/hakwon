@@ -1354,7 +1354,14 @@ const Reports = {
 .rp-pinfo b { font-size: 15px; color: var(--ink); }
 .rp-pinfo span { font-size: 12px; color: var(--ink-mute); font-variant-numeric: tabular-nums; }
 .rp-pinfo .rp-send { color: #8A6A35; font-weight: 700; }
+/* 3달: 'N월 발송'은 아래 줄로 내리지 않고 기간 글자 오른쪽(두 줄 가운데)에 → 높이가 1달과 같음 */
+.rp-pinfo { display: grid; grid-template-columns: auto auto; align-content: center; justify-content: start; row-gap: 1px; }
+.rp-pinfo > b, .rp-pinfo > span:not(.rp-send) { grid-column: 1; }
+.rp-pinfo .rp-send { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin-left: 12px; }
 .rp-qttl { cursor: default; }
+/* 3달 제목(span): 1달 제목(button)처럼 가운데 정렬 + 양옆 구분선, 해를 넘는 분기(12~2월)도 한 줄로 */
+.dnav > .rp-qttl { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.dnav-m > .rp-qttl { width: auto; min-width: 138px; }
 .rp-cnav { display: inline-flex; align-items: center; gap: 6px; }
 .rp-cnav input { width: 148px; }
 .rp-cnav span { color: var(--ink-mute); }
