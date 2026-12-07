@@ -121,7 +121,7 @@ const Grammar = {
       <span style="flex:1"></span>
       <button class="btn" data-gma="down" title="${cur ? '이 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음' : '모든 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음'}">${cur ? '이 문법 내려받기' : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-gma="up" title="문장 은행(json)·개념정리(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
-      <button class="btn primary" data-gma="print">출제 · 인쇄</button>
+      <button class="btn primary" data-gma="print">인쇄</button>
       <input type="file" data-gmfile accept=".json,application/json" multiple hidden></div>`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += cur ? this.oneHtml(cur) : this.listHtml(all);
