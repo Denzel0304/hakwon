@@ -684,7 +684,8 @@ const SmsPage = {
    - 학생 기록 meta NW_학생ID { kind:'nw', studentId, plan(할일 일정 등록), bookDays(교재 안내 N일 전, null = 생략),
                                 made:{ book, first, cns }(할일을 만든 적 있음), dates:{ … }(만들 때·옮길 때 정한 날짜),
                                 done:{ … }(완료 시각 ISO, '' = 미완료), skip:{ book, first, cns }(필요없음), first(첫 등원일),
-                                cls(첫 수업 반 id — 반 제외 판단 기준), key(일정 계산값 — 바뀌면 할일을 옮김), createdAt }
+                                cls(첫 수업 반 id — 반 제외 판단 기준), key(일정 계산값 — 바뀌면 할일을 옮김),
+                                auto:{ … }(등원 예정이 없어져 프로그램이 지운 할일 — 일정이 다시 생기면 새로 만듦), createdAt }
    - 설정 meta NWCFG { kind:'nw_cfg', tplFirst, tplCns(보내기 탭 템플릿 id), bookDays(확인창 기본 N일),
                        off:{ book:[반ID], first:[…], cns:[…] }(⚙ 설정에서 그 단계를 하지 않는 반 → '제외') }
    - 필요없음: 선택바에서 처리 (아직 안 한 할일은 지움) · 칩을 누르면 미완료로 되돌림
@@ -831,8 +832,14 @@ const NewStu = {
           if (!isYmd(m.first) || m.first > today) {                // 첫 등원 전에 등원 예정이 없어짐 → 할일 모두 삭제, 처음 상태로
             delAll(false);
             const z = () => ({ book: '', first: '', cns: '', meet: '' });
-            Object.assign(m, { made: { book: false, first: false, cns: false, meet: false }, dates: z(), done: z(), first: '', cls: '', key: '' });
-          } else delAll(true);                                    // 다니다가 퇴원·휴원 → 아직 안 한 할일만 삭제
+            Object.assign(m, { made: { book: false, first: false, cns: false, meet: false }, dates: z(), done: z(), first: '', cls: '', key: '', auto: {} });
+          } else {                                                // 다니다가 퇴원·휴원 (또는 첫 수업 당일에 반을 뺌) → 아직 안 한 할일만 삭제
+            // 프로그램이 지운 할일은 '직접 지운 할일'로 보지 않는다 → 반을 다시 넣는 등 일정이 다시 생기면 새로 만듦 (auto 표시)
+            this.KEYS.forEach(k => {
+              const t = Store.get('todos', this.tid(sid, k));
+              if (t && !t.done) { Store.del('todos', t.id); chg++; m.made[k] = false; m.dates[k] = ''; m.auto = Object.assign({}, m.auto, { [k]: true }); }
+            });
+          }
         } else {
           const key = [p.first, p.bookRaw, p.firstMsg, p.cns].join('|');
           const changed = !!m.key && m.key !== key;              // 등원 예정일·수강반이 바뀌어 일정이 달라짐
@@ -847,6 +854,8 @@ const NewStu = {
             }
             if (!m.made[k]) {
               if (!want || m.done[k] || m.skip[k]) return;
+              if (m.auto && m.auto[k] && want < today) return;    // 자동으로 지웠던 할일: 날짜가 이미 지났으면 다시 만들지 않음 (오래 쉬다 복귀한 학생 등)
+              if (m.auto && m.auto[k]) { m.auto = Object.assign({}, m.auto); delete m.auto[k]; }
               if (!t) {
                 Store.put('todos', Object.assign({ id, lessonId: '', classId: '', date: want, text, done: false, createdAt: iso,
                   order: TodoX.maxOrder(want) + 1, doneAt: '', remindDone: false, nwKey: sid, nwStep: k }, TodoX.detailVals({ importance: 3 })));

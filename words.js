@@ -397,6 +397,71 @@ const WordBook = {
     if (!(this.classOn(sid, date))) this.extra[sid + '|' + date] = 1;    // 수업 없는 날이어도 칸이 보이게
   },
 
+  /* ---------- 날짜 옮기기 ----------
+     from 날짜 기록의 시험(idxs: 옮길 순번 목록, null = 전부)을 to 날짜로 옮긴다. to에 기록이 있으면 그 뒤에 붙인다.
+     연결 날짜도 함께 고친다: of(○일 시험의 재시험) · fu(○일 시험으로 이어서 잡음)
+     · 통째로 옮김(남는 시험 없음): 이 학생의 다른 기록에서 from을 가리키던 of · fu를 모두 to로
+     · 일부만 옮김: 옮긴 재시험의 원래 시험(of 날짜)의 fu, 옮긴 불합격 시험을 가리키던 재시험의 of를 to로
+       (같은 날에 같은 연결이 아직 남아 있으면 그대로 둠)
+     돌려주는 값: 옮긴 시험 수 */
+  moveTries(sid, from, idxs, to) {
+    const src = this.rec(sid, from);
+    if (!src || !isYmd(to) || to === from) return 0;
+    const all = (src.tries || []).map((t, i) => Object.assign({ of: '', fu: '' }, t, { kind: this.kindOf(t, i) }));   // 종류를 확정 (예전 기록은 순서로 정해져 옮기면 바뀔 수 있음)
+    const pick = new Set(idxs ? idxs.filter(i => i >= 0 && i < all.length) : all.map((_, i) => i));
+    if (!pick.size) return 0;
+    const moved = all.filter((_, i) => pick.has(i)), rest = all.filter((_, i) => !pick.has(i));
+    const whole = !rest.length, now = new Date().toISOString();
+    const key = (t) => (+t.from) + '-' + (+t.to || +t.from);
+    const others = this.recs().filter(r => r.studentId === sid && r.id !== src.id);
+    const fixed = new Map();                                  // 고친 다른 기록 id → 기록
+    const edit = (r, fn) => {
+      const cur = fixed.get(r.id) || r;
+      let ch = false;
+      const tries = (cur.tries || []).map((t, i) => { const n = fn(Object.assign({}, t, { kind: this.kindOf(t, i) })); if (n) { ch = true; return n; } return t; });
+      if (ch) fixed.set(r.id, Object.assign({}, cur, { tries, updatedAt: now }));
+    };
+    if (whole) {
+      others.forEach(r => edit(r, t => (t.of === from || t.fu === from) ? Object.assign(t, t.of === from ? { of: to } : {}, t.fu === from ? { fu: to } : {}) : null));
+    } else {
+      moved.forEach(m => {
+        // 옮긴 재시험 → 원래 시험 날 기록의 '이어서 잡음' 표시
+        if (m.kind === 're' && isYmd(m.of) && !rest.some(t => t.of === m.of)) {
+          const r0 = others.find(r => r.date === m.of);
+          if (r0) edit(r0, t => (t.fu === from ? Object.assign(t, { fu: to }) : null));
+        }
+        // 옮긴 불합격 시험 → 그 시험을 가리키던 다른 날 재시험
+        if (m.res === 'fail' && +m.from > 0 && !rest.some(t => t.res === 'fail' && key(t) === key(m))) {
+          others.forEach(r => edit(r, t => (t.of === from && +t.from > 0 && key(t) === key(m) ? Object.assign(t, { of: to }) : null)));
+        }
+      });
+      // 당일로 이어 잡은 시험(fu 'same')의 뒤가 모두 옮겨졌으면 → 옮긴 날짜로
+      all.forEach((t, i) => {
+        if (pick.has(i) || t.fu !== 'same') return;
+        if (all.slice(i + 1).length && all.every((_, j) => j <= i || pick.has(j))) t.fu = to;
+      });
+      moved.forEach(t => {
+        if (t.kind === 're' && !isYmd(t.of)) t.of = from;   // 당일 재시험을 다른 날로 → 원래 날의 재시험
+        if (t.fu === 'same') t.fu = from;                    // 당일 이어 잡은 시험은 원래 날에 남음
+      });
+    }
+    moved.forEach(t => { if (t.of === to) t.of = ''; if (t.fu === to) t.fu = 'same'; });   // 같은 날이 됨
+    fixed.forEach(r => Store.put('meta', r));
+    // 옮길 날짜 기록에 붙이기 (없으면 새로)
+    const dst0 = this.rec(sid, to), dst = dst0 ? (fixed.get(dst0.id) || dst0) : null;
+    const clean = (list) => list.map(t => (t.of === to ? Object.assign({}, t, { of: '' }) : t));
+    if (dst) {
+      const old = (dst.tries || []).map((t, i) => Object.assign({}, t, { kind: this.kindOf(t, i) }));
+      Store.put('meta', Object.assign({}, dst, { tries: clean(old.concat(moved)), updatedAt: now }));
+    } else {
+      Store.put('meta', Object.assign({}, src, { id: this.recId(sid, to), date: to, classId: this.classOn(sid, to) || src.classId, tries: clean(moved), createdAt: now, updatedAt: now }));
+    }
+    if (whole) Store.del('meta', src.id);
+    else Store.put('meta', Object.assign({}, src, { tries: rest, updatedAt: now }));
+    if (!this.classOn(sid, to)) this.extra[sid + '|' + to] = 1;    // 수업 없는 날이어도 칸이 보이게
+    return moved.length;
+  },
+
   // preset: 다른 날짜에서 잡은 재시험 { kind:'re', of, from, to } — 이 칸에 미리 채워 연다
   openCell(cid, sid, d, preset) {
     const s = Store.get('students', sid);
@@ -476,7 +541,7 @@ const WordBook = {
       <div class="wt-try-h"><span class="wt-no">${i + 1}</span>
         <div class="wt-kind">${['new', 're'].map(k => `<button type="button" data-tkind="${i}|${k}" class="${t.kind === k ? 'on' : ''}">${k === 'new' ? '새 시험' : '재시험'}</button>`).join('')}</div>
         ${ofTxt(t)}${WT_RES[t.res] ? '' : '<span class="wt-plan-b">예정</span>'}
-        <span style="flex:1"></span>${tries.length > 1 ? `<button type="button" class="icon-btn" data-tdel="${i}" title="이 시험 삭제">✕</button>` : ''}</div>
+        <span style="flex:1"></span>${tries.length > 1 ? `<button type="button" class="icon-btn" data-tmv="${i}" title="이 시험만 다른 날로 옮기기">📅</button><button type="button" class="icon-btn" data-tdel="${i}" title="이 시험 삭제">✕</button>` : ''}</div>
       <div class="wt-grid">
         <label>결과</label><div class="wt-res">${Object.keys(WT_RES).map(k => `<button type="button" data-tres="${i}|${k}" class="r-${k}${t.res === k ? ' on' : ''}">${WT_RES[k]}</button>`).join('')}
           ${WT_RES[t.res] ? `<button type="button" class="wt-clr" data-tclr="${i}" title="결과를 지우고 예정으로">결과 지우기</button>` : ''}</div>
@@ -568,6 +633,27 @@ const WordBook = {
       App.render();
       return true;
     };
+    // 날짜 옮기기 (idx: 그 시험만 · null: 이 날 기록 전체) — 창에서 고친 내용을 먼저 저장한 뒤 옮김
+    const doMove = async (idx) => {
+      const one = idx != null;
+      const d2 = await DatePicker.open(d, one ? `${idx + 1}번째 시험을 옮길 날짜` : `${fmtMD(d)} 단어 시험을 옮길 날짜`);
+      if (!isYmd(d2) || md.closed || d2 === d) return;
+      const out = collect();
+      if (!out) return;
+      const ops = plan();
+      if (!ops) return;
+      if (ops.length) { toast('다음 시험 예정을 고른 시험이 있습니다. 먼저 저장한 뒤 옮기세요'); return; }
+      if (this.rec(sid, d2) && !await confirmDlg(`${fmtMD(d2)}에 이미 단어 시험 기록이 있습니다.\n그 날 시험 뒤에 합칠까요?`, '합치기')) return;
+      if (md.closed) return;
+      save(out);
+      const lt = [...out].reverse().find(t => t.res !== 'abs' && +t.total > 0);
+      if (lt) st.total = +lt.total;
+      if (JSON.stringify(st) !== st0) this.saveSet(sid, st);
+      const n = this.moveTries(sid, d, one ? [idx] : null, d2);
+      md.close();
+      toast(n ? `${one ? '시험을' : '단어 시험 기록을'} ${fmtMD(d2)}로 옮겼습니다` : '옮길 시험이 없습니다');
+      App.render();
+    };
 
     const body = `<div class="wt-modal">
       <div class="wt-mhead"><span class="small soft">${nx ? `다음 수업 <b>${fmtMD(nx.date)}</b>` : '다음 수업 없음'}</span></div>
@@ -583,7 +669,7 @@ const WordBook = {
         const fl = document.createElement('div');
         fl.className = 'wt-foot-l';
         fl.innerHTML = `<button type="button" class="btn sm wt-add-new" data-tadd="new">+ 새 시험</button><button type="button" class="btn sm wt-add-re" data-tadd="re">+ 재시험</button>
-          ${r ? '<span class="wt-foot-sep"></span><button type="button" class="btn sm danger wt-delrec" data-tdelrec>기록 삭제</button>' : ''}`;
+          ${r ? '<span class="wt-foot-sep"></span><button type="button" class="btn sm" data-tmoverec title="이 날 단어 시험(새 시험·재시험, 예정·결과 모두)을 다른 날로 옮깁니다">날짜 옮기기</button><button type="button" class="btn sm danger wt-delrec" data-tdelrec>기록 삭제</button>' : ''}`;
         m.foot.prepend(fl);
         fl.addEventListener('click', async (e) => {
           const ad = e.target.closest('[data-tadd]');
@@ -595,6 +681,7 @@ const WordBook = {
             const last = box.lastElementChild; if (last) last.scrollIntoView({ block: 'nearest' });
             return;
           }
+          if (e.target.closest('[data-tmoverec]')) { doMove(null); return; }
           if (e.target.closest('[data-tdelrec]')) {
             if (!await confirmDlg(`${s.name} · ${fmtMD(d)} 단어 시험 기록을 모두 삭제할까요?`, '삭제', true)) return;
             Store.del('meta', r.id);
@@ -646,6 +733,8 @@ const WordBook = {
           }
           const cl = e.target.closest('[data-tclr]');
           if (cl) { const t = tries[+cl.dataset.tclr]; t.res = ''; t._f = null; draw(); return; }
+          const mv = e.target.closest('[data-tmv]');
+          if (mv) { doMove(+mv.dataset.tmv); return; }
           const del = e.target.closest('[data-tdel]');
           if (del) {
             const [t] = tries.splice(+del.dataset.tdel, 1);
