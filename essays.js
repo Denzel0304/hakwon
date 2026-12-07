@@ -189,8 +189,8 @@ const Essays = {
     const mocks = mats.filter(x => x.type === 'mock'), subs = mats.filter(x => x.type === 'sub');
     let h = Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-wrmat style="min-width:280px"><option value="">교재를 고르세요</option>${mocks.length ? `<optgroup label="${MAT_TYPE.mock}">${mocks.map(opt).join('')}</optgroup>` : ''}${Banks.textMats().map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => uopt(t, u)).join('')}</optgroup>`).join('')}${subs.length ? `<optgroup label="${MAT_TYPE.sub}">${subs.map(opt).join('')}</optgroup>` : ''}</select>
-      <span class="muted small wx-tbhint" title="고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트 · 부교재(강별)도 등록할 수 있어요">고등 서술형 대비 문장 · 인쇄하면 요약 + 따라쓰기 노트 · 부교재(강별)도 등록할 수 있어요</span><span style="flex:1"></span>
-      <button class="btn wx-condbtn" data-wa="condup" title="Claude가 만든 서술형 조건 파일(.json)을 올립니다 — 모의 시험 서술형 영작에 씀">조건 파일 올리기</button><button class="btn" data-wa="extract" title="문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 Claude로 서술형 조건을 만들 때 씁니다">추출하기</button><button class="btn primary" data-wa="print">인쇄</button>
+      <span style="flex:1"></span>
+      <span class="small wx-srvok" title="서술형 문장·조건은 서버에 저장되어 다른 기기에도 자동으로 같아집니다 (전체 내려받기·올리기에는 들어가지 않음)">✓ 서버 동기화됨</span><button class="btn wx-condbtn" data-wa="condup" title="Claude가 만든 서술형 조건 파일(.json)을 올립니다 — 모의 시험 서술형 영작에 씀">파일 올리기</button><button class="btn" data-wa="extract" title="문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 Claude로 서술형 조건을 만들 때 씁니다">추출하기</button><button class="btn primary" data-wa="print">인쇄</button>
       <input type="file" data-wrcfile accept=".json,application/json" multiple hidden></div>${this.condPanelHtml()}`;
     if (!m) h += this.overviewHtml(mats);
     else h += this.matHtml(m);
@@ -687,7 +687,7 @@ const Essays = {
       Modal.open({ title: '추출했습니다', size: 'sm', autofocus: false,
         body: `<p>${d.nSents}문장 (조건이 필요한 문장만)을 내려받았어요.</p><p>Claude 창에 이 파일을 올리고 아래처럼 말하세요.</p>
           <div class="wx-cmd" data-wxcmd>${esc(this.CMD)}</div>
-          <p class="pr-hint">받은 조건 파일은 서술형 탭 <b>조건 파일 올리기</b>로 올리면 돼요. 이미 조건을 만든 문장은 파일에 들어 있지 않아 Claude는 새 문장만 작업해요.</p>`,
+          <p class="pr-hint">받은 조건 파일은 서술형 탭 <b>파일 올리기</b>로 올리면 돼요. 이미 조건을 만든 문장은 파일에 들어 있지 않아 Claude는 새 문장만 작업해요.</p>`,
         buttons: [{ text: '말 복사', onClick: () => { try { navigator.clipboard.writeText(this.CMD); toast('복사했습니다'); } catch (e) { /* 복사 못 하면 직접 */ } return false; } }, { text: '닫기', cls: 'primary', primary: true }] });
     } else toast(`${d.nGroups}개 항목 · ${d.nSents}문장을 추출했습니다`);
     return true;
@@ -919,6 +919,7 @@ const Essays = {
 .wx-cond.stale { color: var(--danger, #c62828); border-color: var(--danger, #c62828); }
 /* 조건 진행 (서술형 탭 게이지 · 변형문제 탭 칩 공용) */
 .wx-condbtn { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+.wx-srvok { color: var(--ink-soft); white-space: nowrap; }
 .wx-gauge { display: inline-block; vertical-align: middle; width: 70px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-right: 6px; }
 .wx-gauge > i { display: block; height: 100%; background: var(--warn, #e08a00); border-radius: 4px; }
 .wx-gauge.done > i { background: var(--ok, #2e7d32); }

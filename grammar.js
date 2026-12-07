@@ -4,9 +4,12 @@
        mg77-grammar-bank-v1 : 문법 하나 × 학년 하나의 문장 은행 (상황 → 문장 3개 → 형태(옳은 1 + 틀린 1~3))
                               → 이 PC에만 저장 (변형문제 탭과 같은 IndexedDB 'mg77_bank', key '#grammar|문법id|학년', kind '#grammar')
                                 로그아웃하면 Banks.wipe() 로 함께 지워짐. 다른 탭의 목록에는 나오지 않음 (kind 가 '#'로 시작, matId 없음)
-       mg77-grammar-note-v1 : 학생용 개념정리 → 동기화 저장 (meta, id 'GN_문법id|학년', kind 'gnote')
-                              { gk, note(지금 내용), orig(올린 그대로), edited(고친 적 있음), updatedAt }
-                              → 로그아웃해도·다른 PC에서도 그대로. 화면에서 글자 수정 + 줄 추가·삭제 → 저장하면 note 가 바뀜
+       mg77-grammar-note-v1 : 학생용 개념정리 → 이 PC에만 저장 (2026-12-07 바꿈 — 같은 IndexedDB 'mg77_bank', key '#gnote|문법id|학년', kind '#gnote')
+                              { key, matId:'', kind, gk, note(지금 내용), orig(올린 그대로), edited(고친 적 있음), updatedAt, at }
+                              → 화면에서 글자 수정 + 줄 추가·삭제 → 저장하면 note 가 바뀜 (at 도 바뀜 → 전체 올리기 때 더 새 것으로 봄)
+                              예전 동기화 저장분(meta 'GN_…', kind 'gnote')은 migrate() 가 한 번 이 PC로 옮기고 서버에서 지움
+                              다른 PC로는 '변형 문제' 맨 위 전체 내려받기 → 전체 올리기로 옮김 (sync.js)
+   · 내려받기 (2026-12-07): 문법 하나 = 문장 은행 + 개념정리 json / 모두 = zip 하나 → 그대로 다시 올릴 수 있음
    · 문법 하나 = 은행 + 개념정리 (gk = 문법id|학년 으로 짝을 맞춤). 둘 중 하나만 있어도 목록에 나옴
    · 출제 (인쇄 창): 문법마다 문항 수 · 발문(반반 섞기 기본 / 옳은 것만 / 틀린 것만) · 난이도(고르게 / 기초 / 심화)
        · 반(고르면 인쇄할 때 그 반에 출제 기록을 자동으로 남김 — meta kind 'ghist') · 개념정리 앞에 붙이기
@@ -51,9 +54,9 @@ const Grammar = {
      ========================================================= */
   gkOf(g) { return `${g.id}|${g.grade}`; },
   bankKey(gk) { return this.KIND + '|' + gk; },
-  noteId(gk) { return 'GN_' + gk; },
+  noteKey(gk) { return '#gnote|' + gk; },
   bank(gk) { const r = Banks.files.get(this.bankKey(gk)); return r && r.bank ? r.bank : null; },
-  noteRec(gk) { const r = Store.get('meta', this.noteId(gk)); return r && r.kind === 'gnote' && r.note ? r : null; },
+  noteRec(gk) { const r = Banks.files.get(this.noteKey(gk)); return r && r.note ? r : null; },
   note(gk) { const r = this.noteRec(gk); return r ? r.note : null; },
   // 문법 목록: 은행이나 개념정리가 있는 것 → [{ gk, name, grade, bank, rec }]
   list() {
@@ -61,13 +64,33 @@ const Grammar = {
     [...Banks.files.values()].filter(f => f.kind === this.KIND && f.bank).forEach(f => {
       const g = f.bank.grammar; m.set(f.gk, { gk: f.gk, name: g.name, grade: g.grade, bank: f.bank, rec: null, at: f.at });
     });
-    Store.where('meta', r => r.kind === 'gnote' && r.note && r.gk).forEach(r => {
+    [...Banks.files.values()].filter(r => r.kind === '#gnote' && r.note && r.gk).forEach(r => {
       const x = m.get(r.gk) || { gk: r.gk, name: r.note.grammar.name, grade: r.note.grammar.grade, bank: null };
       x.rec = r; m.set(r.gk, x);
     });
     return [...m.values()].sort((a, b) => ko(a.grade, b.grade) || ko(a.name, b.name));
   },
-  count() { return Banks.loaded ? this.list().length : Store.where('meta', r => r.kind === 'gnote').length; },
+  count() { return Banks.loaded ? this.list().length : 0; },
+  // ↓ 한 번만 쓰는 코드 (2026-12-07): 예전 동기화 저장(meta 'GN_…')의 개념정리를 이 PC로 복사하고, 복사된 것만 서버에서 지움
+  //   (이 PC에 이미 있으면 더 새 것을 둠) — 학원·집 PC가 모두 한 번씩 연 뒤에는 이 함수와 부르는 곳(sync.js ensure)을 지워도 됨
+  async migrate() {
+    if (this._migrating || !Banks.loaded || Banks.loadErr || !Store.firstPullDone) return false;
+    const old = Store.where('meta', r => r.kind === 'gnote' && r.gk && r.note);
+    if (!old.length) return false;
+    this._migrating = true;
+    let moved = false;
+    try {
+      for (const r of old) {
+        try {
+          const cur = this.noteRec(r.gk), at = r.updatedAt || new Date().toISOString();
+          if (!cur || String(cur.updatedAt || '') < String(at)) await Banks.dbPut({ key: this.noteKey(r.gk), matId: '', kind: '#gnote', gk: r.gk, note: r.note, orig: r.orig || r.note, edited: !!r.edited, updatedAt: at, at });
+          Store.del('meta', r.id);                      // 이 PC에 들어간 뒤에만 지움
+          moved = true;
+        } catch (e) { /* 이것은 서버에 그대로 두고 다음에 다시 */ }
+      }
+    } finally { this._migrating = false; this._cache = null; }
+    return moved;
+  },
   label(x) { return `${x.grade} · ${x.name}`; },
   sents(bank) { return [].concat(...bank.situations.map(s => s.sentences)); },
   forms(bank) { return [].concat(...this.sents(bank).map(se => se.forms)); },
@@ -96,10 +119,11 @@ const Grammar = {
     let h = Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-gmsel style="min-width:260px"><option value="">문법을 고르세요</option>${all.map(x => `<option value="${esc(x.gk)}" ${cur && cur.gk === x.gk ? 'selected' : ''}>${esc(this.label(x))}</option>`).join('')}</select>
       <span style="flex:1"></span>
-      <button class="btn" data-gma="up" title="문장 은행(json)·개념정리(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
+      <button class="btn" data-gma="down" title="${cur ? '이 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음' : '모든 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음'}">${cur ? '이 문법 내려받기' : '모두 내려받기'}</button>
+      <button class="btn wx-condbtn" data-gma="up" title="문장 은행(json)·개념정리(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
       <button class="btn primary" data-gma="print">출제 · 인쇄</button>
       <input type="file" data-gmfile accept=".json,application/json" multiple hidden></div>`;
-    if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요. (개념정리는 그대로 보입니다)</div></div>';
+    if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += cur ? this.oneHtml(cur) : this.listHtml(all);
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);
@@ -125,7 +149,7 @@ const Grammar = {
         ${s ? `<td class="num">${s.sits}</td><td class="num">${s.sents}</td><td class="num">${s.forms}</td><td class="num">${this.maxQ(x.bank)}</td>` : '<td colspan="4" class="small warn-t">이 PC에 문장 은행이 없어요 — 파일을 다시 올리세요</td>'}
         <td class="nowrap">${nt}</td></tr>`;
     }).join('')}</tbody></table></div>
-    <p class="small muted in-tip">문장 은행은 이 PC에만 저장돼요 (로그아웃하면 지워짐 — 받은 json 파일을 보관해 두세요). 개념정리는 동기화 저장이라 고친 내용이 로그아웃해도 남아요.</p>`;
+    <p class="small muted in-tip">문장 은행·개념정리는 이 PC에만 저장돼요 (로그아웃하면 지워짐 — 맨 위 “전체 내려받기”로 받아 두면 “전체 올리기”로 되살릴 수 있어요).</p>`;
   },
 
   oneHtml(x) {
@@ -171,6 +195,7 @@ const Grammar = {
     if (!b || b.disabled) return;
     const a = b.dataset.gma;
     if (a === 'up') { $('[data-gmfile]', main).click(); return; }
+    if (a === 'down') { this.download(this.gk); return; }
     if (a === 'print') { this.openPrint(); return; }
     if (a === 'delbank') { this.delBank(this.gk); return; }
     if (a === 'nt-edit') { this.draft = JSON.parse(JSON.stringify(this.note(this.gk))); (this.draft.sections || []).forEach(x => { if (typeof x.text === 'string') x.text = [x.text]; }); this.editing = true; App.render(); return; }
@@ -220,13 +245,13 @@ const Grammar = {
       const r = this.noteRec(gk);
       return `• 개념정리 — ${nm}: 섹션 ${d.sections.length}개${r ? (r.edited ? ' (⚠ 고친 개념정리를 새 파일로 바꿈)' : ' (있던 것을 바꿈)') : ''}`;
     });
-    if (!await confirmDlg(`다음 파일을 올릴까요?\n${lines.join('\n')}${bad.length ? `\n\n올리지 못하는 파일:\n${bad.join('\n')}` : ''}\n\n문장 은행은 이 PC에만, 개념정리는 동기화 저장돼요.`, '올리기')) return;
+    if (!await confirmDlg(`다음 파일을 올릴까요?\n${lines.join('\n')}${bad.length ? `\n\n올리지 못하는 파일:\n${bad.join('\n')}` : ''}\n\n문장 은행·개념정리는 이 PC에만 저장돼요.`, '올리기')) return;
     let n = 0;
     for (const { d, t } of ok) {
       const gk = this.gkOf(d.grammar);
       try {
         if (t === 'bank') await Banks.dbPut({ key: this.bankKey(gk), matId: '', kind: this.KIND, gk, at: new Date().toISOString(), bank: d });
-        else Store.put('meta', { id: this.noteId(gk), kind: 'gnote', gk, note: d, orig: d, edited: false, updatedAt: new Date().toISOString() });
+        else { const at = new Date().toISOString(); await Banks.dbPut({ key: this.noteKey(gk), matId: '', kind: '#gnote', gk, note: d, orig: d, edited: false, updatedAt: at, at }); }
         n++;
         if (!this.gk) this.gk = gk;
       } catch (e) { bad.push(`${gk}: 저장하지 못했어요`); }
@@ -407,25 +432,30 @@ const Grammar = {
     }).filter(s => s.title || s.text || s.table || s.examples || s.box);
     return out;
   },
-  saveNote() {
+  async saveNote() {
     const r = this.noteRec(this.gk); if (!r || !this.draft) return;
     const n = this.cleanNote(this.draft);
     if (!n.title) { toast('제목을 비울 수 없어요.'); return; }
     if (n.sections.some(s => !s.title)) { toast('제목이 빈 섹션이 있어요.'); return; }
-    Store.put('meta', Object.assign({}, r, { note: n, edited: !r.orig || JSON.stringify(n) !== JSON.stringify(this.cleanNote(r.orig)), updatedAt: new Date().toISOString() }));
+    const at = new Date().toISOString();
+    try { await Banks.dbPut(Object.assign({}, r, { note: n, edited: !r.orig || JSON.stringify(n) !== JSON.stringify(this.cleanNote(r.orig)), updatedAt: at, at })); }
+    catch (e) { alertDlg('저장하지 못했습니다', '이 PC의 저장소에 넣지 못했습니다. 다시 해 보세요.'); return; }
     this.editing = false; this.draft = null; this._cache = null;
     toast('개념정리를 저장했습니다'); App.render();
   },
   async restoreNote() {
     const r = this.noteRec(this.gk); if (!r || !r.orig) return;
     if (!await confirmDlg('고친 내용을 버리고 처음 올린 개념정리로 되돌릴까요?', '되돌리기', true)) return;
-    Store.put('meta', Object.assign({}, r, { note: r.orig, edited: false, updatedAt: new Date().toISOString() }));
+    const at = new Date().toISOString();
+    try { await Banks.dbPut(Object.assign({}, r, { note: r.orig, edited: false, updatedAt: at, at })); }
+    catch (e) { alertDlg('되돌리지 못했습니다', '이 PC의 저장소에 넣지 못했습니다. 다시 해 보세요.'); return; }
     this._cache = null; toast('처음 올린 내용으로 되돌렸습니다'); App.render();
   },
   async delNote(gk) {
     const r = this.noteRec(gk); if (!r) return;
-    if (!await confirmDlg(`“${r.note.grammar.grade} · ${r.note.grammar.name}”의 개념정리를 지울까요?${r.edited ? '\n고친 내용도 함께 지워져요. 필요하면 먼저 “내려받기”로 받아 두세요.' : ''}\n(동기화 저장이라 다른 PC에서도 지워져요)`, '삭제', true)) return;
-    Store.del('meta', r.id); this._cache = null; toast('개념정리를 지웠습니다'); App.render();
+    if (!await confirmDlg(`“${r.note.grammar.grade} · ${r.note.grammar.name}”의 개념정리를 지울까요?${r.edited ? '\n고친 내용도 함께 지워져요. 필요하면 먼저 “내려받기”로 받아 두세요.' : ''}\n(이 PC에서 지워집니다. 다른 PC의 것은 그대로 있어요)`, '삭제', true)) return;
+    try { await Banks.dbDel(r.key); } catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); return; }
+    this._cache = null; toast('개념정리를 지웠습니다'); App.render();
   },
   downNote(gk) {
     const n = this.note(gk); if (!n) return;
@@ -434,6 +464,23 @@ const Grammar = {
     a.download = `${n.grammar.grade}_${n.grammar.name}_개념정리.json`.replace(/[\\/:*?"<>|]+/g, ' ');
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  },
+  // 탭 내려받기 (2026-12-07): gk 있으면 그 문법만, 없으면 모두 → 문장 은행·개념정리 json 을 zip 하나로 (파일 올리기로 그대로 다시 올릴 수 있음)
+  download(gk) {
+    const list = this.list().filter(x => !gk || x.gk === gk);
+    const nm = (x) => `${x.grade}_${x.name}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    const files = [];
+    list.forEach(x => {
+      if (x.bank) files.push({ name: `${nm(x)}_문장은행.json`, text: JSON.stringify(x.bank) });
+      if (x.rec) files.push({ name: `${nm(x)}_개념정리.json`, text: JSON.stringify(x.rec.note) });
+    });
+    if (!files.length) { toast('내려받을 파일이 없습니다.'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(Banks.zip(files));
+    a.download = `중등문법_${gk && list[0] ? nm(list[0]) : '모든 문법'}_${todayStr()}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`${files.length}개 파일을 zip으로 내려받았습니다`);
   },
 
   /* =========================================================

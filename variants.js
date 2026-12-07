@@ -3,6 +3,7 @@
    예전 시험+교재 페이지의 서술형·삽입·순서 탭을 따로 뗀 페이지.
    서술형 탭은 essays.js(Essays), 변형문제 탭은 banks.js(Banks), 제목+동반의어 탭은 notes.js(Notes), 수업용 자료 탭은 lesson4.js(Lesson4), 단어 시험 탭은 vocabtest.js(VocabTest)가 그린다.
    중등 문법문제 탭은 grammar.js(Grammar)가 그린다 (2026-12-06 · 맨 오른쪽).
+   제목 오른쪽 전체 내려받기 · 전체 올리기 · 동기화 상태는 sync.js(Sync)가 그린다 (2026-12-07).
    삽입·순서는 변형문제 탭 안의 유형이 됨 (2026-11-28) — 저장·올리기·종이 모양은 inserts.js · orders.js 것을 그대로 씀
    ========================================================= */
 const Variants = {
@@ -18,7 +19,7 @@ const Variants = {
 
   /* ---------- 공통 머리 · 탭 ---------- */
   headHtml() {
-    return `<div class="page-head"><h1>변형 문제</h1></div>`;
+    return `<div class="page-head"><h1>변형 문제</h1>${Sync.headHtml()}</div>`;
   },
   tabsHtml() {
     const t = (k, label, n, x) => `<button data-xtab="${k}" class="${this.tab === k ? 'active' : ''}">${label}<span class="cnt">${n}</span>${x || ''}</button>`;
@@ -34,6 +35,7 @@ const Variants = {
   // 각 탭 화면의 클릭 처리에서 먼저 부른다. 처리했으면 true
   commonClick(e, main) {
     if (this.tabClick(e)) return true;
+    if (Sync.click(e)) return true;
     return false;
   },
 

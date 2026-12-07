@@ -561,7 +561,7 @@ const MockTest = {
     if (rp && !r.fixed) {
       if (rp.subs.length) notes.push(`대신 채운 칸: ${rp.subs.map(esc).join(', ')} (영작에 쓸 내 문장이 범위에 없거나 지문이 이미 쓰임)`);
       if (rp.short) notes.push(`<b>서술형이 틀보다 ${rp.short}문항 적어요</b> — 남은 지문이 없어요. 범위를 넓히거나 틀을 줄이세요.`);
-      if (rp.plain) notes.push(`조건 파일이 없는 문장 ${rp.plain}개는 기본 배열형으로 냈어요 (서술형 탭 추출하기 → 조건 없는 문장만 → Claude → 조건 파일 올리기)`);
+      if (rp.plain) notes.push(`조건 파일이 없는 문장 ${rp.plain}개는 기본 배열형으로 냈어요 (서술형 탭 추출하기 → 조건 없는 문장만 → Claude → 파일 올리기)`);
       if (rp.notfound) notes.push(`문장을 지문 글에서 못 찾아 단문으로 낸 것 ${rp.notfound}개 (서술형 탭에서 문장 오타를 확인하세요)`);
       if (rp.lost.length) notes.push(`교과서 본문에서 못 찾아 쓰지 않은 문장: ${rp.lost.map(esc).join(', ')} (오타를 확인하세요)`);
     }

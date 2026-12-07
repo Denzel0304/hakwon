@@ -90,7 +90,7 @@ const Notes = {
     h += `<div class="toolbar"><select data-ntmat style="min-width:280px"><option value="">교재를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}${texts.map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => opt(Banks.textGrp(t, u))).join('')}</optgroup>`).join('')}</select>
       <span style="flex:1"></span>
       <button class="btn" data-nta="down" title="${m ? `이 ${Banks.gWord(m)}의 제목+동반의어 파일(json)을 내려받음` : '모든 회차·과의 제목+동반의어 파일을 zip 하나로 내려받음'}">${m ? `이 ${Banks.gWord(m)} 내려받기` : '모두 내려받기'}</button>
-      <button class="btn" data-nta="up">파일 올리기</button><button class="btn nt-testbtn" data-nta="test">단어 시험</button><button class="btn primary" data-nta="print">인쇄</button>
+      <button class="btn wx-condbtn" data-nta="up">파일 올리기</button><button class="btn nt-testbtn" data-nta="test">단어 시험</button><button class="btn primary" data-nta="print">인쇄</button>
       <input type="file" data-ntfile accept=".json,application/json" hidden></div>`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += m ? this.matHtml(m) : this.overviewHtml(this.groups());

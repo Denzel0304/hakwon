@@ -132,6 +132,7 @@ const Banks = {
         this.loadErr = false;
       } catch (e) { this.files = new Map(); this.loadErr = true; }
       this.loaded = true;
+      if (typeof Sync !== 'undefined') Sync.schedule();      // 이 기기 자료 목록을 서버에 (sync.js)
     })();
     return this.loadP;
   },
@@ -145,6 +146,7 @@ const Banks = {
       tx.onabort = () => rej(tx.error);
     });
     this.files.set(rec.key, rec);
+    if (typeof Sync !== 'undefined') Sync.touch(rec.key, false);
   },
   async dbDel(key) {
     const db = await this.openDb();
@@ -155,6 +157,7 @@ const Banks = {
       tx.onerror = () => rej(tx.error);
     });
     this.files.delete(key);
+    if (typeof Sync !== 'undefined') Sync.touch(key, true);   // 지운 표시 (다른 기기 자료는 지우지 않음 — 상태 문구·전체 올리기에만 씀)
   },
   // 삽입·순서 (이 PC) — inserts.js · orders.js 가 부른다. t = 'insert' | 'order'
   localRecs(matId, t) { const f = this.files.get(matId + '|#' + t); return f ? f.recs.map(r => Object.assign({ matId, kind: t === 'insert' ? 'inq' : 'ordq' }, r)) : []; },
@@ -265,7 +268,7 @@ const Banks = {
     h += `<div class="toolbar"><select data-bkmat style="min-width:280px"><option value="">교재를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}${texts.map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => opt(this.textGrp(t, u))).join('')}</optgroup>`).join('')}</select>
       <span style="flex:1"></span>
       <button class="btn" data-bka="down" title="${m ? `이 ${this.gWord(m)}` : '모든 회차·과'}의 문제 파일(json)을 zip 하나로 내려받음">${m ? `이 ${this.gWord(m)} 내려받기` : '모두 내려받기'}</button>
-      <button class="btn" data-bka="up">파일 올리기</button>${Essays.condChipHtml()}<button class="btn bk-mockbtn" data-bka="mock">모의 시험</button><button class="btn bk-helpbtn" data-bka="help" title="모의 시험 · 서술형 사용 안내">?</button><button class="btn primary" data-bka="print">인쇄</button>
+      <button class="btn wx-condbtn" data-bka="up">파일 올리기</button>${Essays.condChipHtml()}<button class="btn bk-mockbtn" data-bka="mock">모의 시험</button><button class="btn bk-helpbtn" data-bka="help" title="모의 시험 · 서술형 사용 안내">?</button><button class="btn primary" data-bka="print">인쇄</button>
       <input type="file" data-bkfile accept=".json,application/json" multiple hidden></div>`;
     if (this.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요. (삽입·순서는 그대로 보입니다)</div></div>';
     h += m ? this.matHtml(m) : this.overviewHtml(this.groups());

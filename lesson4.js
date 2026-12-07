@@ -74,7 +74,7 @@ const Lesson4 = {
     h += `<div class="toolbar"><select data-l4mat style="min-width:280px"><option value="">모의고사 회차를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}</select>
       <span style="flex:1"></span>
       <button class="btn" data-l4a="down" title="${m ? '이 회차의 수업용 자료 파일(json)을 내려받음' : '모든 회차의 수업용 자료 파일을 zip 하나로 내려받음'}">${m ? '이 회차 내려받기' : '모두 내려받기'}</button>
-      <button class="btn" data-l4a="up">파일 올리기</button><button class="btn primary" data-l4a="print">인쇄</button>
+      <button class="btn wx-condbtn" data-l4a="up">파일 올리기</button><button class="btn primary" data-l4a="print">인쇄</button>
       <input type="file" data-l4file accept=".json,application/json" hidden></div>`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += m ? this.matHtml(m) : this.overviewHtml(mats);
