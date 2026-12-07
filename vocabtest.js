@@ -137,7 +137,7 @@ const VocabTest = {
 
   async del(matId) {
     const m = this.grp(matId), r = this.rec(matId); if (!m || !r) return;
-    if (!await confirmDlg(`“${Banks.gName(m)}”의 단어 DB ${r.passages.length}지문을 지울까요?\n(이 PC에서 지워집니다. 미리 “이 ${Banks.gWord(m)} 내려받기”로 받아 두면 다시 올릴 수 있어요)`, '삭제', true)) return;
+    if (!await confirmDlg(`“${Banks.gName(m)}”의 단어 DB ${r.passages.length}지문을 지울까요?\n(모든 기기에서 지워집니다. 휴지통에서 30일 동안 되살릴 수 있어요)`, '삭제', true)) return;
     try { await Banks.dbDel(this.key(matId)); }
     catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); return; }
     [...this.sel].forEach(k => { if (k.startsWith(matId + '|')) this.sel.delete(k); });
@@ -212,7 +212,7 @@ const VocabTest = {
     const warn = !!warnTxt;
     const msg = `올릴 곳: “${Banks.gName(m)}”${moved}\n\n · ${d.passages.length}지문 · 단어 ${this.nWords(d.passages)}개`
       + (old ? `\n · 있던 ${old.passages.length}지문을 바꿈` : '')
-      + '\n\n이 PC에만 저장됩니다 (로그아웃하면 지워짐).'
+      + '\n\n서버에 저장되어 다른 기기에도 자동으로 같아집니다.'
       + (warn ? `\n\n※ ${warnTxt}` : '');
     if (!await confirmDlg(msg, '올리기', warn || !!old)) return;
     const passages = d.passages.map(p => ({ num: String(p.num).trim(), words: p.words.map(w => ({ id: w.id || '', w: w.w.trim(), ko: w.ko.trim(), kind: w.kind || '' })) }));

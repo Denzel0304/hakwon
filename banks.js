@@ -2,7 +2,7 @@
    banks.js — 변형 문제 › 변형문제 탭 (모의고사 문항 은행 + 삽입·순서)
    · 올리는 파일 (한 번에 여러 개, 형식을 보고 알아서 구분)
        mg77-school-bank-v1 : Claude로 만든 문항 은행 (어법·어휘·어법 선택·어휘 선택·빈칸·요약·무관·요지·주제·제목·주장·함축·일치·불일치, 변형 지문 약·중·강)
-                             → 이 PC에만 저장 (IndexedDB 'mg77_bank', 로그아웃하면 app.js 가 Banks.wipe() 로 함께 지움)
+                             → 이 PC 저장소(IndexedDB 'mg77_bank')에 두고 서버(mg77_files)와 자동 동기화 (sync.js, 2026-12-07) — 로그아웃하면 이 PC 사본만 지움
                              → 은행 속 삽입·순서 문항은 올리지 않음 (삽입·순서는 아래 파일로 따로 올린 것을 씀)
        mg77-insert-v1 / mg77-order-v1 : 삽입·순서 문제 → inserts.js · orders.js 의 올리기 그대로, 저장도 이 PC (2026-11-28, 예전 동기화 저장분은 migrate() 가 한 번 옮김)
      모두 위에서 고른 모의고사 교재에 붙는다 (파일 속 연도·월은 확인 창에 보여 주기만 함)
@@ -136,7 +136,8 @@ const Banks = {
     })();
     return this.loadP;
   },
-  async dbPut(rec) {
+  // quiet = 서버에서 받은 것을 넣을 때 (다시 올리지 않음 — sync.js)
+  async dbPut(rec, quiet) {
     const db = await this.openDb();
     await new Promise((res, rej) => {
       const tx = db.transaction(this.ST, 'readwrite');
@@ -146,9 +147,9 @@ const Banks = {
       tx.onabort = () => rej(tx.error);
     });
     this.files.set(rec.key, rec);
-    if (typeof Sync !== 'undefined') Sync.touch(rec.key, false);
+    if (!quiet && typeof Sync !== 'undefined') Sync.touch(rec.key, false);
   },
-  async dbDel(key) {
+  async dbDel(key, quiet) {
     const db = await this.openDb();
     await new Promise((res, rej) => {
       const tx = db.transaction(this.ST, 'readwrite');
@@ -157,7 +158,7 @@ const Banks = {
       tx.onerror = () => rej(tx.error);
     });
     this.files.delete(key);
-    if (typeof Sync !== 'undefined') Sync.touch(key, true);   // 지운 표시 (다른 기기 자료는 지우지 않음 — 상태 문구·전체 올리기에만 씀)
+    if (!quiet && typeof Sync !== 'undefined') Sync.touch(key, true);   // 서버에서도 지움 (모든 기기 · 휴지통 30일)
   },
   // 삽입·순서 (이 PC) — inserts.js · orders.js 가 부른다. t = 'insert' | 'order'
   localRecs(matId, t) { const f = this.files.get(matId + '|#' + t); return f ? f.recs.map(r => Object.assign({ matId, kind: t === 'insert' ? 'inq' : 'ordq' }, r)) : []; },
@@ -190,6 +191,7 @@ const Banks = {
     this.matId = ''; this.openNum = ''; this.examId = ''; this.sel.clear(); this.types.clear(); this.vars = new Set(['orig']);
     this.cnt = { mode: 'all', n: 1 }; this.arr = { type: 'group', num: 'asc' }; this.seed = 1;
     this.pr = { date: '' }; this.set = null; this._cache = null;
+    if (typeof Sync !== 'undefined') Sync.reset();      // 서버 목록 기억도 비움 (다음 로그인 때 서버에서 다시 받음)
     await new Promise(res => {
       const rq = indexedDB.deleteDatabase(this.DB);
       rq.onsuccess = rq.onerror = rq.onblocked = () => res();
@@ -276,7 +278,8 @@ const Banks = {
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
       if (e.target.matches('[data-bkmat]')) { this.matId = e.target.value; this.openNum = ''; App.render(); return; }
-      if (e.target.matches('[data-bkfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.upload(fs); }
+      if (e.target.matches('[data-bkfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.upload(fs); return; }
+      if (Sync.change(e)) return;                       // 원문·판단 zip (sync.js)
     };
     main.oninput = null;
     main.onkeydown = null;
@@ -285,6 +288,9 @@ const Banks = {
   // 교재를 고르기 전: 문제가 있는 교재 목록 (삽입·순서 탭 목록과 같은 모양)
   overviewHtml(mats) {
     if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사·교과서 교재가 없습니다.</div></div>';
+    // 현황표 (탑재 n/9 · 원문 · 판단 — sync.js, 2026-12-07)
+    const ov = Sync.overviewHtml(mats);
+    if (ov) return ov;
     const list = mats.map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length);
     if (!list.length) return '<div class="panel"><div class="empty">올린 변형문제가 없습니다. 위에서 모의고사 회차나 교과서 과를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
     return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>종류</th><th>이름</th><th>유형</th><th class="num">문항</th></tr></thead><tbody>${list.map(({ m, its }) => {
@@ -299,6 +305,7 @@ const Banks = {
     let h = `<div class="panel"><div class="wx-bar"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b class="wx-mname">${esc(this.gName(m))}</b>
       <span class="small soft">${its.length}문항</span><span style="flex:1"></span>
       ${its.length ? `<button type="button" class="btn sm ghost danger" data-bka="delall">이 ${this.gWord(m)} 문제 모두 삭제</button>` : ''}</div>`;
+    h += Sync.areasHtml(m);                              // 탑재 · 원문 · 판단 보관칸 (sync.js)
     if (!its.length) return h + `<div class="empty">이 ${m.isText ? '과' : '모의고사'}에 올린 변형문제가 없습니다. “파일 올리기”로 파일을 올리세요.</div></div>`;
     // 이름표: 유형마다 출제할 수 있는 전체 문항 수 (원문 + 변형 약·중·강), 유형 순서 = 모의고사 번호 순서
     const chips = this.TYPES.map(([t, nm]) => { const n = its.filter(x => x.type === t).length; return n ? `<span class="bk-file"><b>${esc(nm)}</b> ${n}문항</span>` : ''; }).filter(Boolean);
@@ -374,7 +381,7 @@ const Banks = {
     if (fs.length) parts.push(`은행 ${fs.reduce((k, f) => k + f.items.length, 0)}문항`);
     if (ni.length) parts.push(`삽입 ${Inserts.nQs(ni)}문항`);
     if (no.length) parts.push(`순서 ${no.length}문항`);
-    if (!await confirmDlg(`“${this.gName(m)}”의 변형문제 ${n}문항을 모두 지울까요?\n${parts.join(' · ')}\n(이 PC에서 지워집니다. 미리 “이 ${this.gWord(m)} 내려받기”로 받아 두면 다시 올릴 수 있어요)`, '삭제', true)) return;
+    if (!await confirmDlg(`“${this.gName(m)}”의 변형문제 ${n}문항을 모두 지울까요?\n${parts.join(' · ')}\n(모든 기기에서 지워집니다. 휴지통에서 30일 동안 되살릴 수 있어요)`, '삭제', true)) return;
     try { for (const f of fs) await this.dbDel(f.key); await this.delLocal(matId, 'insert'); await this.delLocal(matId, 'order'); }
     catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); return; }
     Inserts.clearSel(matId); Orders.clearSel(matId);
@@ -563,7 +570,7 @@ const Banks = {
     }
     const msg = `올릴 곳: “${this.gName(m)}”${moved}\n\n${lines.join('\n')}`
       + (skipped.length ? `\n\n올리지 않는 파일:\n${skipped.map(x => ' · ' + x).join('\n')}` : '')
-      + '\n\n변형문제는 이 PC에만 저장됩니다 (로그아웃하면 지워짐).'
+      + '\n\n서버에 저장되어 다른 기기에도 자동으로 같아집니다.'
       + (warns.size ? `\n\n${[...warns].map(w => '※ ' + w).join('\n')}` : '');
     if (!await confirmDlg(msg, '올리기', warns.size > 0 || replace)) return;
     try {

@@ -7,7 +7,7 @@
        mg77-grammar-note-v1 : 학생용 개념정리 → 이 PC에만 저장 (2026-12-07 바꿈 — 같은 IndexedDB 'mg77_bank', key '#gnote|문법id|학년', kind '#gnote')
                               { key, matId:'', kind, gk, note(지금 내용), orig(올린 그대로), edited(고친 적 있음), updatedAt, at }
                               → 화면에서 글자 수정 + 줄 추가·삭제 → 저장하면 note 가 바뀜 (at 도 바뀜 → 전체 올리기 때 더 새 것으로 봄)
-                              다른 PC로는 '변형 문제' 맨 위 전체 내려받기 → 전체 올리기로 옮김 (sync.js)
+                              다른 PC와는 서버로 자동 동기화 (sync.js, 2026-12-07)
    · 내려받기 (2026-12-07): 문법 하나 = 문장 은행 + 개념정리 json / 모두 = zip 하나 → 그대로 다시 올릴 수 있음
    · 문법 하나 = 은행 + 개념정리 (gk = 문법id|학년 으로 짝을 맞춤). 둘 중 하나만 있어도 목록에 나옴
    · 출제 (인쇄 창): 문법마다 문항 수 · 발문(반반 섞기 기본 / 옳은 것만 / 틀린 것만) · 난이도(고르게 / 기초 / 심화)
@@ -128,7 +128,7 @@ const Grammar = {
         ${s ? `<td class="num">${s.sits}</td><td class="num">${s.sents}</td><td class="num">${s.forms}</td><td class="num">${this.maxQ(x.bank)}</td>` : '<td colspan="4" class="small warn-t">이 PC에 문장 은행이 없어요 — 파일을 다시 올리세요</td>'}
         <td class="nowrap">${nt}</td></tr>`;
     }).join('')}</tbody></table></div>
-    <p class="small muted in-tip">문장 은행·개념정리는 이 PC에만 저장돼요 (로그아웃하면 지워짐 — 맨 위 “전체 내려받기”로 받아 두면 “전체 올리기”로 되살릴 수 있어요).</p>`;
+    <p class="small muted in-tip">문장 은행·개념정리는 서버에 저장되어 다른 기기에도 자동으로 같아져요 (지운 것은 맨 위 휴지통에서 30일 동안 되살릴 수 있어요).</p>`;
   },
 
   oneHtml(x) {
@@ -224,7 +224,7 @@ const Grammar = {
       const r = this.noteRec(gk);
       return `• 개념정리 — ${nm}: 섹션 ${d.sections.length}개${r ? (r.edited ? ' (⚠ 고친 개념정리를 새 파일로 바꿈)' : ' (있던 것을 바꿈)') : ''}`;
     });
-    if (!await confirmDlg(`다음 파일을 올릴까요?\n${lines.join('\n')}${bad.length ? `\n\n올리지 못하는 파일:\n${bad.join('\n')}` : ''}\n\n문장 은행·개념정리는 이 PC에만 저장돼요.`, '올리기')) return;
+    if (!await confirmDlg(`다음 파일을 올릴까요?\n${lines.join('\n')}${bad.length ? `\n\n올리지 못하는 파일:\n${bad.join('\n')}` : ''}\n\n문장 은행·개념정리는 서버에 저장되어 다른 기기에도 자동으로 같아져요.`, '올리기')) return;
     let n = 0;
     for (const { d, t } of ok) {
       const gk = this.gkOf(d.grammar);

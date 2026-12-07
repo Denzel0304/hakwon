@@ -260,6 +260,7 @@ const Store = {
       if (changed && typeof Theme !== 'undefined') Theme.syncFromStore();   // 다른 기기에서 바꾼 테마 따라가기
       if (changed) App.onRemoteChange();
       if (!this.firstPullDone) { this.firstPullDone = true; App.afterFirstPull(); }
+      if (typeof Sync !== 'undefined' && Sync.onPull) Sync.onPull();   // 변형 문제 자료(mg77_files)도 맞춤 (sync.js)
       return true;
     } catch (e) {
       App.setSync('⚠ 네트워크 오류');
