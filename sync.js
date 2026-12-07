@@ -132,10 +132,7 @@ const Sync = {
   /* ---------- 화면 (변형 문제 제목 오른쪽) ---------- */
   // Variants.headHtml 이 부름: 저장소를 아직 안 열었으면 열고 다시 그림
   ensure() {
-    if (Banks.loaded) {
-      Grammar.migrate().then(moved => { if (moved) { this.schedule(); if (App.page === 'variants') App.render(); } });
-      return true;
-    }
+    if (Banks.loaded) return true;
     if (!this._loading) {
       this._loading = true;
       Banks.load().then(() => { this._loading = false; this.schedule(); if (App.page === 'variants') App.render(); });

@@ -7,7 +7,6 @@
        mg77-grammar-note-v1 : 학생용 개념정리 → 이 PC에만 저장 (2026-12-07 바꿈 — 같은 IndexedDB 'mg77_bank', key '#gnote|문법id|학년', kind '#gnote')
                               { key, matId:'', kind, gk, note(지금 내용), orig(올린 그대로), edited(고친 적 있음), updatedAt, at }
                               → 화면에서 글자 수정 + 줄 추가·삭제 → 저장하면 note 가 바뀜 (at 도 바뀜 → 전체 올리기 때 더 새 것으로 봄)
-                              예전 동기화 저장분(meta 'GN_…', kind 'gnote')은 migrate() 가 한 번 이 PC로 옮기고 서버에서 지움
                               다른 PC로는 '변형 문제' 맨 위 전체 내려받기 → 전체 올리기로 옮김 (sync.js)
    · 내려받기 (2026-12-07): 문법 하나 = 문장 은행 + 개념정리 json / 모두 = zip 하나 → 그대로 다시 올릴 수 있음
    · 문법 하나 = 은행 + 개념정리 (gk = 문법id|학년 으로 짝을 맞춤). 둘 중 하나만 있어도 목록에 나옴
@@ -71,26 +70,6 @@ const Grammar = {
     return [...m.values()].sort((a, b) => ko(a.grade, b.grade) || ko(a.name, b.name));
   },
   count() { return Banks.loaded ? this.list().length : 0; },
-  // ↓ 한 번만 쓰는 코드 (2026-12-07): 예전 동기화 저장(meta 'GN_…')의 개념정리를 이 PC로 복사하고, 복사된 것만 서버에서 지움
-  //   (이 PC에 이미 있으면 더 새 것을 둠) — 학원·집 PC가 모두 한 번씩 연 뒤에는 이 함수와 부르는 곳(sync.js ensure)을 지워도 됨
-  async migrate() {
-    if (this._migrating || !Banks.loaded || Banks.loadErr || !Store.firstPullDone) return false;
-    const old = Store.where('meta', r => r.kind === 'gnote' && r.gk && r.note);
-    if (!old.length) return false;
-    this._migrating = true;
-    let moved = false;
-    try {
-      for (const r of old) {
-        try {
-          const cur = this.noteRec(r.gk), at = r.updatedAt || new Date().toISOString();
-          if (!cur || String(cur.updatedAt || '') < String(at)) await Banks.dbPut({ key: this.noteKey(r.gk), matId: '', kind: '#gnote', gk: r.gk, note: r.note, orig: r.orig || r.note, edited: !!r.edited, updatedAt: at, at });
-          Store.del('meta', r.id);                      // 이 PC에 들어간 뒤에만 지움
-          moved = true;
-        } catch (e) { /* 이것은 서버에 그대로 두고 다음에 다시 */ }
-      }
-    } finally { this._migrating = false; this._cache = null; }
-    return moved;
-  },
   label(x) { return `${x.grade} · ${x.name}`; },
   sents(bank) { return [].concat(...bank.situations.map(s => s.sentences)); },
   forms(bank) { return [].concat(...this.sents(bank).map(se => se.forms)); },
