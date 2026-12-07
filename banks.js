@@ -278,8 +278,7 @@ const Banks = {
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
       if (e.target.matches('[data-bkmat]')) { this.matId = e.target.value; this.openNum = ''; App.render(); return; }
-      if (e.target.matches('[data-bkfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.upload(fs); return; }
-      if (Sync.change(e)) return;                       // 원문·판단 zip (sync.js)
+      if (e.target.matches('[data-bkfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.upload(fs); }
     };
     main.oninput = null;
     main.onkeydown = null;
@@ -288,9 +287,6 @@ const Banks = {
   // 교재를 고르기 전: 문제가 있는 교재 목록 (삽입·순서 탭 목록과 같은 모양)
   overviewHtml(mats) {
     if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사·교과서 교재가 없습니다.</div></div>';
-    // 현황표 (탑재 n/9 · 원문 · 판단 — sync.js, 2026-12-07)
-    const ov = Sync.overviewHtml(mats);
-    if (ov) return ov;
     const list = mats.map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length);
     if (!list.length) return '<div class="panel"><div class="empty">올린 변형문제가 없습니다. 위에서 모의고사 회차나 교과서 과를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
     return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>종류</th><th>이름</th><th>유형</th><th class="num">문항</th></tr></thead><tbody>${list.map(({ m, its }) => {
@@ -305,7 +301,6 @@ const Banks = {
     let h = `<div class="panel"><div class="wx-bar"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span><b class="wx-mname">${esc(this.gName(m))}</b>
       <span class="small soft">${its.length}문항</span><span style="flex:1"></span>
       ${its.length ? `<button type="button" class="btn sm ghost danger" data-bka="delall">이 ${this.gWord(m)} 문제 모두 삭제</button>` : ''}</div>`;
-    h += Sync.areasHtml(m);                              // 탑재 · 원문 · 판단 보관칸 (sync.js)
     if (!its.length) return h + `<div class="empty">이 ${m.isText ? '과' : '모의고사'}에 올린 변형문제가 없습니다. “파일 올리기”로 파일을 올리세요.</div></div>`;
     // 이름표: 유형마다 출제할 수 있는 전체 문항 수 (원문 + 변형 약·중·강), 유형 순서 = 모의고사 번호 순서
     const chips = this.TYPES.map(([t, nm]) => { const n = its.filter(x => x.type === t).length; return n ? `<span class="bk-file"><b>${esc(nm)}</b> ${n}문항</span>` : ''; }).filter(Boolean);
