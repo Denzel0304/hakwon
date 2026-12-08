@@ -214,7 +214,7 @@ const WordBook = {
     if (!this.month) this.month = App.selDate.slice(0, 7);
     const [Y, M] = this.month.split('-').map(Number);
     let h = `<div class="page-narrow"><div class="page-head"><h1>단어 기록</h1>
-      ${NavBar.month(this.month)}<button class="btn sm pdf" data-pdf title="이 달 단어 시험 기록을 A4 가로로 인쇄 · PDF 저장 (반 고르기)">PDF 저장</button><button type="button" class="btn sm" data-wcfg title="단어 시험을 보지 않는 반은 목록·PDF에서 뺍니다">⚙ 설정</button></div>`;
+      ${NavBar.month(this.month)}<button class="btn sm pdf" data-pdf title="이 달 단어 시험 기록을 A4 가로로 인쇄 · PDF 저장 (반 고르기)">PDF 저장</button><button class="btn sm" data-wxls title="고른 반의 이 달 단어 시험 기록(점수 있는 것만)을 엑셀 파일로 받습니다 — 월간 성적표 엑셀에서 불러오기용">엑셀 추출</button><button type="button" class="btn sm" data-wcfg title="단어 시험을 보지 않는 반은 목록·PDF에서 뺍니다">⚙ 설정</button></div>`;
     const all = Classes.sorted(Store.all('classes'));
     if (!all.length) { main.innerHTML = h + '<div class="panel"><div class="empty">반이 없습니다. 반 메뉴에서 반을 만드세요.</div></div></div>'; this.bind(main); return; }
     const groups = this.build(Y, M);
@@ -250,6 +250,7 @@ const WordBook = {
         App.render(); return;
       }
       if (e.target.closest('[data-pdf]')) { this.pdfDlg(); return; }
+      if (e.target.closest('[data-wxls]')) { this.exportXlsx(); return; }
       if (e.target.closest('[data-wcfg]')) { this.cfgDlg(); return; }
       const cell = e.target.closest('td[data-wcid]');
       if (cell) { this.openCell(cell.dataset.wcid, cell.dataset.sid, cell.dataset.d); return; }
@@ -763,6 +764,60 @@ const WordBook = {
       ],
     });
     return md;
+  },
+
+  /* ---------- 엑셀 추출 (월간 성적표 엑셀의 [단어 기록 불러오기]용) ----------
+     화면에서 고른 반 · 이 달, 화면 표에 나오는 학생과 날짜 그대로.
+     결과(합격·불합격)와 점수가 있는 시험만 한 줄씩 (재시험도 한 줄, 범위 뒤에 '(재시험)') · 결시 · 예정 · 점수 없는 시험은 뺀다.
+     시트 3개: 정보(표시 · 반 · 월) / 학생명단(이름(학교학년)) / 시험기록(시험일 · 학생 · 영역 · 범위 · 득점 · 만점 · 메모)
+     날짜는 'YYYY-MM-DD' 글자로 넣는다 (엑셀 쪽 매크로가 날짜로 바꿈) */
+  XLSX_SRC: 'xlsx.js?v=0.18.5',
+  _xlsxP: null,
+  loadXlsx() {
+    if (typeof XLSX !== 'undefined') return Promise.resolve();
+    if (!this._xlsxP) this._xlsxP = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = this.XLSX_SRC;
+      s.onload = () => (typeof XLSX !== 'undefined' ? res() : rej(new Error('no XLSX')));
+      s.onerror = () => { this._xlsxP = null; s.remove(); rej(new Error('load fail')); };
+      document.head.appendChild(s);
+    });
+    return this._xlsxP;
+  },
+  xlsName(s) { const t = stTag(s); return t ? s.name + '(' + t + ')' : s.name; },
+  async exportXlsx() {
+    const cur = this.cls ? Store.get('classes', this.cls) : null;
+    if (!cur) { toast('반을 먼저 선택하세요'); return; }
+    const [Y, M] = this.month.split('-').map(Number);
+    const g = this.pick(this.build(Y, M), [cur.id])[0];
+    if (!g || !g.rows.length) { toast('이 달에 이 반 수강생이 없습니다'); return; }
+    const num = (v) => v !== '' && v != null && !isNaN(+v);
+    const studs = [], tests = [];
+    g.rows.forEach(o => {
+      const nm = this.xlsName(o.s);
+      studs.push([nm]);
+      o.list.forEach(it => {
+        const r = this.rec(o.s.id, it.d);
+        if (!r) return;
+        (r.tries || []).forEach((t, i) => {
+          if (!(t.res === 'pass' || t.res === 'fail') || !num(t.score)) return;
+          const total = num(t.total) && +t.total > 0 ? +t.total : this.setOf(o.s.id).total;
+          const rg = this.rangeLabel(t);
+          const desc = [r.matName || '', rg ? 'Day ' + rg : ''].filter(Boolean).join(' · ') + (this.kindOf(t, i) === 're' ? ' (재시험)' : '');
+          tests.push({ d: it.d, k: o.s, i, row: [it.d, nm, '단어', desc, +t.score, total, WT_RES[t.res] + (t.memo ? ' · ' + t.memo : '')] });
+        });
+      });
+    });
+    tests.sort((a, b) => ko(a.d, b.d) || Students.sortFn(a.k, b.k) || a.i - b.i);
+    try { await this.loadXlsx(); }
+    catch (e) { alertDlg('엑셀 추출', '엑셀 라이브러리(xlsx.js)를 불러오지 못했습니다.\n파일이 함께 올라가 있는지 확인하세요.'); return; }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['mg77-wexport-v1'], ['반', cur.name], ['월', this.month], ['추출', new Date().toLocaleString()]]), '정보');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['학생 이름']].concat(studs)), '학생명단');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['시험일', '학생', '영역', '범위', '득점', '만점', '메모']].concat(tests.map(x => x.row))), '시험기록');
+    const fname = '단어기록_' + String(cur.name).replace(/[\\/:*?"<>|]/g, '_') + '_' + this.month + '.xlsx';
+    XLSX.writeFile(wb, fname);
+    toast(`${cur.name} ${this.month} · 학생 ${studs.length}명 · 시험 ${tests.length}건 추출`);
   },
 
   /* ---------- PDF 창: 지금 반 / 단어 시험 반 전체 / 직접 고르기 + 반마다 새 페이지 ---------- */
