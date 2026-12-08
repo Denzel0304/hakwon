@@ -214,7 +214,7 @@ const WordBook = {
     if (!this.month) this.month = App.selDate.slice(0, 7);
     const [Y, M] = this.month.split('-').map(Number);
     let h = `<div class="page-narrow"><div class="page-head"><h1>단어 기록</h1>
-      ${NavBar.month(this.month)}<button class="btn sm pdf" data-pdf title="이 달 단어 시험 기록을 A4 가로로 인쇄 · PDF 저장 (반 고르기)">PDF 저장</button><button class="btn sm" data-wxls title="고른 반의 이 달 단어 시험 기록(점수 있는 것만)을 엑셀 파일로 받습니다 — 월간 성적표 엑셀에서 불러오기용">엑셀 추출</button><button type="button" class="btn sm" data-wcfg title="단어 시험을 보지 않는 반은 목록·PDF에서 뺍니다">⚙ 설정</button></div>`;
+      ${NavBar.month(this.month)}<button class="btn sm pdf" data-pdf title="이 달 단어 시험 기록을 A4 가로로 인쇄 · PDF 저장 (반 고르기)">PDF 저장</button><button class="btn sm" data-wxls title="반(여러 개)과 월 범위를 골라 단어 시험 기록(점수 있는 것만)을 반 × 월마다 엑셀 파일로 만들어 zip으로 받습니다 — 월간 성적표 엑셀에서 불러오기용">엑셀 추출</button><button type="button" class="btn sm" data-wcfg title="단어 시험을 보지 않는 반은 목록·PDF에서 뺍니다">⚙ 설정</button></div>`;
     const all = Classes.sorted(Store.all('classes'));
     if (!all.length) { main.innerHTML = h + '<div class="panel"><div class="empty">반이 없습니다. 반 메뉴에서 반을 만드세요.</div></div></div>'; this.bind(main); return; }
     const groups = this.build(Y, M);
@@ -767,10 +767,13 @@ const WordBook = {
   },
 
   /* ---------- 엑셀 추출 (월간 성적표 엑셀의 [단어 기록 불러오기]용) ----------
-     화면에서 고른 반 · 이 달, 화면 표에 나오는 학생과 날짜 그대로.
+     [엑셀 추출] → 창에서 반(여러 개)과 월 범위(시작월~끝월)를 고르면 반 × 월마다 xlsx 하나씩 만들어 zip 하나로 저장.
+     반 목록 = 단어 시험 보는 진행 중 반 (화면 반 드롭다운과 같음). 반 × 월마다 화면 표와 같은 학생·날짜 (반을 하나 골라 볼 때와 같음).
      결과(합격·불합격)와 점수가 있는 시험만 한 줄씩 (재시험도 한 줄, 범위 뒤에 '(재시험)') · 결시 · 예정 · 점수 없는 시험은 뺀다.
-     시트 3개: 정보(표시 · 반 · 월) / 학생명단(이름(학교학년)) / 시험기록(시험일 · 학생 · 영역 · 범위 · 득점 · 만점 · 메모)
-     날짜는 'YYYY-MM-DD' 글자로 넣는다 (엑셀 쪽 매크로가 날짜로 바꿈) */
+     점수 있는 시험이 0건인 반 × 월은 파일을 만들지 않고 건너뛴다 (끝나고 알려 줌).
+     xlsx 시트 3개: 정보(표시 · 반 · 월) / 학생명단(이름(학교학년)) / 시험기록(시험일 · 학생 · 영역 · 범위 · 득점 · 만점 · 메모)
+     날짜는 'YYYY-MM-DD' 글자로 넣는다 (엑셀 쪽 매크로가 날짜로 바꿈)
+     zip은 직접 만든다 (압축 없이 담기 · 파일 이름 UTF-8 — xlsx 자체가 이미 압축 파일) */
   XLSX_SRC: 'xlsx.js?v=0.18.5',
   _xlsxP: null,
   loadXlsx() {
@@ -785,12 +788,20 @@ const WordBook = {
     return this._xlsxP;
   },
   xlsName(s) { const t = stTag(s); return t ? s.name + '(' + t + ')' : s.name; },
-  async exportXlsx() {
-    const cur = this.cls ? Store.get('classes', this.cls) : null;
-    if (!cur) { toast('반을 먼저 선택하세요'); return; }
-    const [Y, M] = this.month.split('-').map(Number);
-    const g = this.pick(this.build(Y, M), [cur.id])[0];
-    if (!g || !g.rows.length) { toast('이 달에 이 반 수강생이 없습니다'); return; }
+  xlsMax: 24,              // 한 번에 고를 수 있는 최대 개월 수
+  xlsPick: null,           // 지난번에 고른 반 (페이지를 떠나도 유지)
+  xlsFrom: '',
+  xlsTo: '',
+  // a~b 사이 'YYYY-MM' 목록
+  monthsBetween(a, b) {
+    const out = [];
+    let [y, m] = a.split('-').map(Number);
+    const [y2, m2] = b.split('-').map(Number);
+    while ((y < y2 || (y === y2 && m <= m2)) && out.length <= this.xlsMax) { out.push(y + '-' + pad(m)); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+  },
+  // 한 반 × 한 달 → { studs:[[이름]], tests:[[행]] }
+  xlsData(g) {
     const num = (v) => v !== '' && v != null && !isNaN(+v);
     const studs = [], tests = [];
     g.rows.forEach(o => {
@@ -809,15 +820,134 @@ const WordBook = {
       });
     });
     tests.sort((a, b) => ko(a.d, b.d) || Students.sortFn(a.k, b.k) || a.i - b.i);
+    return { studs, tests: tests.map(x => x.row) };
+  },
+  // xlsx 한 개 → Uint8Array
+  xlsBytes(c, month, d) {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['mg77-wexport-v1'], ['반', c.name], ['월', month], ['추출', new Date().toLocaleString()]]), '정보');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['학생 이름']].concat(d.studs)), '학생명단');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['시험일', '학생', '영역', '범위', '득점', '만점', '메모']].concat(d.tests)), '시험기록');
+    return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+  },
+  safeFile(s) { return String(s).replace(/[\\/:*?"<>|]/g, '_').trim(); },
+
+  exportXlsx() {
+    const list = this.shownClasses();
+    if (!list.length) { toast('단어 시험을 보는 반이 없습니다'); return; }
+    const picked = new Set((this.xlsPick || (this.cls ? [this.cls] : list.map(c => c.id))).filter(id => list.some(c => c.id === id)));
+    const from = this.xlsFrom || this.month, to = this.xlsTo || this.month;
+    const body = `<div class="form">
+      <label>월</label><div class="row"><input type="month" name="wxf" value="${from}"> <span style="margin:0 6px">~</span> <input type="month" name="wxt" value="${to}"></div>
+      <label class="top">반</label><div>
+        <div class="row" style="margin-bottom:6px"><button type="button" class="btn sm" data-wxall="1">전체 선택</button> <button type="button" class="btn sm" data-wxall="0">전체 해제</button></div>
+        <div class="pick-list">${list.map(c => `<label><input type="checkbox" name="wxc" value="${c.id}" ${picked.has(c.id) ? 'checked' : ''}>${Classes.dot(c)}${esc(c.name)}</label>`).join('')}</div></div>
+    </div><p class="small muted" style="margin:10px 0 0">반 × 월마다 엑셀 파일 하나씩 만들어 zip 하나로 저장합니다 (파일 이름: 단어기록_반이름_YYYY-MM.xlsx).<br>
+      점수가 있는 시험만 넣고, 점수 있는 시험이 없는 반 · 월은 건너뜁니다. 한 번에 최대 ${this.xlsMax}개월.</p>`;
+    Modal.open({
+      title: '단어 기록 엑셀 추출', size: 'md', autofocus: false, body,
+      onMount: (b) => {
+        b.addEventListener('click', (e) => {
+          const a = e.target.closest('[data-wxall]');
+          if (a) $$('[name=wxc]', b).forEach(i => { i.checked = a.dataset.wxall === '1'; });
+        });
+      },
+      buttons: [
+        { text: '취소' },
+        { text: 'zip 저장', cls: 'primary', primary: true, onClick: (m) => {
+          const b = m.body;
+          const f = $('[name=wxf]', b).value, t = $('[name=wxt]', b).value;
+          const ids = $$('[name=wxc]:checked', b).map(i => i.value);
+          if (!/^\d{4}-\d{2}$/.test(f) || !/^\d{4}-\d{2}$/.test(t)) { toast('월을 고르세요'); return false; }
+          if (f > t) { toast('시작월이 끝월보다 늦습니다'); return false; }
+          const months = this.monthsBetween(f, t);
+          if (months.length > this.xlsMax) { toast(`한 번에 최대 ${this.xlsMax}개월까지 고를 수 있습니다`); return false; }
+          if (!ids.length) { toast('반을 고르세요'); return false; }
+          this.xlsPick = ids; this.xlsFrom = f; this.xlsTo = t;
+          this.exportZip(ids, months);
+        } },
+      ],
+    });
+  },
+
+  async exportZip(ids, months) {
     try { await this.loadXlsx(); }
     catch (e) { alertDlg('엑셀 추출', '엑셀 라이브러리(xlsx.js)를 불러오지 못했습니다.\n파일이 함께 올라가 있는지 확인하세요.'); return; }
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['mg77-wexport-v1'], ['반', cur.name], ['월', this.month], ['추출', new Date().toLocaleString()]]), '정보');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['학생 이름']].concat(studs)), '학생명단');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['시험일', '학생', '영역', '범위', '득점', '만점', '메모']].concat(tests.map(x => x.row))), '시험기록');
-    const fname = '단어기록_' + String(cur.name).replace(/[\\/:*?"<>|]/g, '_') + '_' + this.month + '.xlsx';
-    XLSX.writeFile(wb, fname);
-    toast(`${cur.name} ${this.month} · 학생 ${studs.length}명 · 시험 ${tests.length}건 추출`);
+    const order = this.shownClasses().filter(c => ids.includes(c.id));          // 반 순서대로
+    const files = [], skipped = [], used = new Set();
+    let nTest = 0;
+    months.forEach(mo => {
+      const [Y, M] = mo.split('-').map(Number);
+      const groups = this.build(Y, M);
+      order.forEach(c => {
+        const g = this.pick(groups, [c.id])[0];
+        const d = g && g.rows.length ? this.xlsData(g) : { studs: [], tests: [] };
+        if (!d.tests.length) { skipped.push(c.name + ' ' + mo); return; }
+        let name = '단어기록_' + this.safeFile(c.name) + '_' + mo, n = 2;
+        while (used.has(name + '.xlsx')) name = '단어기록_' + this.safeFile(c.name) + '(' + n++ + ')_' + mo;   // 같은 이름의 반
+        used.add(name + '.xlsx');
+        files.push({ name: name + '.xlsx', data: this.xlsBytes(c, mo, d) });
+        nTest += d.tests.length;
+      });
+    });
+    if (!files.length) { alertDlg('엑셀 추출', '고른 반 · 월에 점수가 있는 단어 시험이 없습니다.'); return; }
+    const span = months.length > 1 ? months[0] + '~' + months[months.length - 1] : months[0];
+    const zname = '단어기록_' + (order.length === 1 ? this.safeFile(order[0].name) + '_' : '') + span + '.zip';
+    this.saveBlob(this.zipStore(files), zname);
+    if (skipped.length) alertDlg('엑셀 추출', `파일 ${files.length}개 · 시험 ${nTest}건을 저장했습니다.\n\n점수 있는 시험이 없어 건너뛴 반 · 월 (${skipped.length}):\n` + skipped.join('\n'));
+    else toast(`파일 ${files.length}개 · 시험 ${nTest}건 zip 저장`);
+  },
+
+  saveBlob(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  },
+
+  // zip (압축 없이 담기, 파일 이름 UTF-8 표시) — files: [{ name, data: Uint8Array }]
+  _crcT: null,
+  crc32(u8) {
+    let T = this._crcT;
+    if (!T) {
+      T = this._crcT = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+    }
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  },
+  zipStore(files) {
+    const enc = new TextEncoder(), now = new Date();
+    const dtime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const ddate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const parts = [], cent = [];
+    let off = 0;
+    files.forEach(f => {
+      const nm = enc.encode(f.name), crc = this.crc32(f.data), sz = f.data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dtime, true); lh.setUint16(12, ddate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), nm, f.data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dtime, true); ch.setUint16(14, ddate, true); ch.setUint32(16, crc, true);
+      ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, nm.length, true);
+      ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true);
+      ch.setUint32(38, 0, true); ch.setUint32(42, off, true);
+      cent.push(new Uint8Array(ch.buffer), nm);
+      off += 30 + nm.length + sz;
+    });
+    const csz = cent.reduce((s, p) => s + p.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, csz, true); end.setUint32(16, off, true);
+    const all = parts.concat(cent, [new Uint8Array(end.buffer)]);
+    const out = new Uint8Array(all.reduce((s, p) => s + p.length, 0));
+    let p = 0; all.forEach(x => { out.set(x, p); p += x.length; });
+    return out;
   },
 
   /* ---------- PDF 창: 지금 반 / 단어 시험 반 전체 / 직접 고르기 + 반마다 새 페이지 ---------- */
