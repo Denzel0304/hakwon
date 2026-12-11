@@ -585,6 +585,14 @@ const Reports = {
       this._focOn = true;
       main.addEventListener('focusin', (e) => { if (App.page === 'report' && e.target.closest && e.target.closest('[data-rp-ed]')) this.showSel(); });
     }
+    // 하단 버튼(미리보기·초기화·JPG 저장·이미지 복사): 누르는 순간 입력칸 포커스가 빠지지 않게
+    // (빠지면 change → 저장 → 버튼을 다시 그려서 첫 클릭이 사라짐. 저장은 각 버튼 동작에서 flushSave로 먼저 함)
+    if (!this._mdOn) {
+      this._mdOn = true;
+      main.addEventListener('mousedown', (e) => {
+        if (App.page === 'report' && e.target.closest && e.target.closest('[data-rp-ed] .rp-acts [data-rp]')) e.preventDefault();
+      });
+    }
     main.onclick = (e) => {
       if (e.target.closest('[data-mpick]')) { NavBar.pickMonth(this.month).then(v => { if (v && v !== this.month) { this.flushSave(); this.month = v; App.render(); } }); return; }
       const m = e.target.closest('[data-m]');
