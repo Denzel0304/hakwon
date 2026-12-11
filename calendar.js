@@ -7,7 +7,7 @@
    ※ 예전 기록의 grade(학년 하나)도 그대로 읽는다 (evGrades)
    ※ 영어 시험의 저장 키는 예전 이름 'weekend'를 그대로 쓴다 (하루짜리 일정)
    ※ 시험+교재 탭의 시험 기간은 학교·학년·연도·학기·중간/기말이 같은 '시험 일정'에서 자동으로 가져온다 (Exams.syncDates)
-   ※ 공휴일: type 'holiday', { date, endDate, title(이름) } — '공휴일 추가' 창(HolidayModal)으로만 입력.
+   ※ 공휴일: type 'holiday', { date, endDate, title(이름) } — '공휴일 관리' 창(HolidayManager → HolidayModal)으로만 입력·수정·삭제.
       공휴일에는 수업이 없다고 본다: 출석부는 '휴'(누를 수 없음, 기록이 있으면 그대로) · 수업일지는 작성 대상에서 뺀다
       (미니 달력 '일지 미작성' 없음 · 수업일지/날짜 요약에 안내, '그래도 일지 쓰기' 가능) · 결석 예정 등록 불가. 시간표에는 영향 없음
    ※ 큰 달력의 목록 보기: 시작일의 연도로 '올해(+내년 이후)' / '이전 해'를 나눠 보여준다 (1월 1일이 되면 저절로 넘어감)
@@ -188,6 +188,62 @@ const HolidayModal = {
   },
 };
 
+/* ---------- 공휴일 관리 창 (연도별 목록 · 등록 · 수정 · 삭제) ---------- */
+const HolidayManager = {
+  year: null,
+  open(year) {
+    const all = () => Store.all('events').filter(ev => evType(ev) === 'holiday' && isYmd(ev.date));
+    const thisY = +todayStr().slice(0, 4);
+    this.year = year || this.year || +String(App.selDate || todayStr()).slice(0, 4) || thisY;
+    const years = () => {
+      const set = new Set([thisY - 1, thisY, thisY + 1, this.year]);
+      all().forEach(ev => { set.add(+ev.date.slice(0, 4)); set.add(+evEnd(ev).slice(0, 4)); });
+      return [...set].filter(Boolean).sort((a, b) => a - b);
+    };
+    const ofYear = (y) => all().filter(ev => +ev.date.slice(0, 4) <= y && +evEnd(ev).slice(0, 4) >= y).sort((a, b) => ko(a.date, b.date));
+    const listHtml = () => {
+      const hs = ofYear(this.year);
+      return hs.length ? `<div class="list hm-list">${hs.map(ev => `<div class="list-item hm-row">
+          <span class="when">${esc(eventRangeLabel(ev))} <span class="small muted">(${DOW[dowOf(ev.date)]}${isRange(ev) ? '~' + DOW[dowOf(evEnd(ev))] : ''})</span></span>
+          <div class="what"><b>${esc(eventShort(ev))}</b></div>
+          <span class="hm-act"><button type="button" class="btn sm ghost" data-hmedit="${ev.id}">수정</button><button type="button" class="btn sm ghost danger" data-hmdel="${ev.id}">삭제</button></span>
+        </div>`).join('')}</div>`
+        : `<div class="empty">${this.year}년에 등록된 공휴일이 없습니다.</div>`;
+    };
+    const headHtml = () => `<div class="hm-head"><select data-hmyear>${years().map(y => `<option value="${y}" ${y === this.year ? 'selected' : ''}>${y}년</option>`).join('')}</select>
+      <span class="small soft">${ofYear(this.year).length}개</span></div>`;
+    Modal.open({
+      title: '공휴일 관리', size: 'md', autofocus: false,
+      body: `<div data-hmhead>${headHtml()}</div><div data-hmlist>${listHtml()}</div>`,
+      onMount: (b) => {
+        const refresh = () => { $('[data-hmhead]', b).innerHTML = headHtml(); $('[data-hmlist]', b).innerHTML = listHtml(); };
+        b.addEventListener('change', (e) => { if (e.target.matches('[data-hmyear]')) { this.year = +e.target.value; refresh(); } });
+        b.addEventListener('click', async (e) => {
+          const ed = e.target.closest('[data-hmedit]');
+          if (ed) { HolidayModal.open(ed.dataset.hmedit, {}, refresh); return; }
+          const dl = e.target.closest('[data-hmdel]');
+          if (dl) {
+            const ev = Store.get('events', dl.dataset.hmdel); if (!ev) return;
+            if (!await confirmDlg(`'${eventShort(ev)}'(${eventRangeLabel(ev)}) 공휴일을 삭제할까요?`, '삭제', true)) return;
+            Store.del('events', ev.id);
+            toast('공휴일을 삭제했습니다'); App.render(); refresh();
+          }
+        });
+        this._refresh = refresh;
+      },
+      buttons: [
+        { text: '+ 공휴일 등록', left: true, onClick: () => {
+          const sel = String(App.selDate || '');
+          const date = sel.slice(0, 4) === String(this.year) ? sel : this.year + '-01-01';
+          HolidayModal.open(null, { date }, () => { if (this._refresh) this._refresh(); });
+          return false;
+        } },
+        { text: '닫기', cls: 'primary', primary: true },
+      ],
+    });
+  },
+};
+
 /* ---------- 월초 공휴일 확인 창 (PC) ---------- */
 const HolidayRemind = {
   shown: '',                   // 이번에 연 동안 이미 띄운 달 (확인을 누르면 다음에 열 때 다시 뜸)
@@ -309,7 +365,7 @@ const BigCal = {
       <h1>큰 달력</h1>
       <div class="bc-mode">${[['cal', '달력'], ['list', '목록']].concat(ypOk ? [['year', '연간']] : []).map(([k, t]) => `<button type="button" data-mode="${k}" class="${this.mode === k ? 'active' : ''}">${t}</button>`).join('')}</div>
       ${yr ? YearPlan.headHtml() : `${list ? '' : NavBar.month(mKey, { prev: 'data-a="prev"', next: 'data-a="next"', now: 'data-a="this"', pick: 'data-ympick' })}
-      <button class="btn primary" data-a="add">+ 일정 추가</button><button class="btn" data-a="addhol">+ 공휴일 추가</button>
+      <button class="btn primary" data-a="add">+ 일정 추가</button><button class="btn" data-a="addhol">공휴일 관리</button>
       ${list ? '' : `<span class="grow"></span>
       ${Object.keys(EVENT_TYPES).map(k => `<label class="chk"><input type="checkbox" data-f="${k}" ${f[k] ? 'checked' : ''}>${EVENT_TYPES[k].label}</label>`).join('')}${ypOk ? `<label class="chk"><input type="checkbox" data-f="plan" ${f.plan ? 'checked' : ''}>연간 플랜</label>` : ''}`}`}
     </div>`;
@@ -423,7 +479,7 @@ const BigCal = {
       if (a) {
         const act = a.dataset.a;
         if (act === 'add') { EventModal.open(null, { date: App.selDate }); return; }
-        if (act === 'addhol') { HolidayModal.open(null, { date: App.selDate }); return; }
+        if (act === 'addhol') { HolidayManager.open(); return; }
         let nm;
         if (act === 'prev') nm = new Date(y, m - 1, 1);
         else if (act === 'next') nm = new Date(y, m + 1, 1);
@@ -511,6 +567,14 @@ const BigCal = {
 .bc2-cell { position: relative; }
 .bc2-cell .n { cursor: pointer; }
 .bc2-cell.hol .n { color: var(--danger); font-weight: 700; }
+.hm-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.hm-head select { width: auto; min-width: 110px; }
+.hm-list { max-height: 52vh; overflow-y: auto; }
+.hm-row { display: flex; align-items: center; gap: 10px; }
+.hm-row .when { min-width: 150px; }
+.hm-row .what { flex: 1; }
+.hm-act { display: flex; gap: 4px; flex-shrink: 0; }
+.hm-act .danger { color: var(--danger); }
 .bc2-cell .n:hover { text-decoration: underline; text-underline-offset: 3px; }
 .bc-more { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; text-align: left;
   font: inherit; font-size: 12.5px; font-weight: 800; color: var(--accent-ink); cursor: pointer; line-height: 18px; }
@@ -1405,7 +1469,7 @@ const EventsPage = {
       const mb = e.target.closest('[data-mode]'); if (mb) { BigCal.mode = mb.dataset.mode; App.go('calendar', { month: mKey }); return; }
       const vb = e.target.closest('[data-view]'); if (vb) { this.view = vb.dataset.view; App.render(true); return; }
       if (e.target.closest('[data-a=add]')) { EventModal.open(null, { date: today }); return; }
-      if (e.target.closest('[data-a=addhol]')) { HolidayModal.open(null, { date: today }); return; }
+      if (e.target.closest('[data-a=addhol]')) { HolidayManager.open(); return; }
       const tr = e.target.closest('[data-ev]'); if (tr) EventModal.open(tr.dataset.ev);
     };
     main.onchange = (e) => {
