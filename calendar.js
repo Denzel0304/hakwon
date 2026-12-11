@@ -334,6 +334,7 @@ const BigCal = {
     // 연간 플랜: 시작일 칸에 흐린 칩 (yearplan.js · '연간 플랜' 체크로 켜고 끔)
     const ypOcc = f.plan && typeof YearPlan !== 'undefined' ? YearPlan.occurrences(ymd(start), ymd(addDays(start, weeks * 7 - 1))) : [];
 
+    const bcHol = Holidays.map();
     let h = `${this.head(mKey)}<div class="bc2"><div class="bc2-wds">${DOW.map((w, i) => `<div class="bc-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('')}</div>`;
 
     for (let w = 0; w < weeks; w++) {
@@ -358,6 +359,7 @@ const BigCal = {
         if (d.getMonth() !== m) cls.push('other');
         if (i === 0) cls.push('sun');
         if (i === 6) cls.push('sat');
+        if (bcHol[k]) cls.push('hol');                 // 공휴일은 날짜를 빨간색으로 (미니 달력과 같게)
         if (k === today) cls.push('today');
         const items = singles.filter(ev => ev.date === k).sort((a, b) => ko(a.start, b.start)).map(ev => {
           const tip = (ev.start ? ev.start + ' ' : '') + eventShort(ev);       // 마우스를 올리면 종류까지 전체 이름
@@ -508,6 +510,7 @@ const BigCal = {
 .up-card h2 { display: flex; align-items: center; gap: 0; }
 .bc2-cell { position: relative; }
 .bc2-cell .n { cursor: pointer; }
+.bc2-cell.hol .n { color: var(--danger); font-weight: 700; }
 .bc2-cell .n:hover { text-decoration: underline; text-underline-offset: 3px; }
 .bc-more { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; text-align: left;
   font: inherit; font-size: 12.5px; font-weight: 800; color: var(--accent-ink); cursor: pointer; line-height: 18px; }
@@ -527,7 +530,7 @@ const BigCal = {
 .up-kid:hover span { text-decoration: underline; text-underline-offset: 2px; }
 .up-rep { font-size: 12px; color: var(--ink-mute); }
 .up-tl { min-width: 0; overflow: hidden; }
-.up-grid { display: grid; grid-template-columns: 74px repeat(var(--n), minmax(0, 1fr)); width: 100%; min-width: 0; }
+.up-grid { display: grid; grid-template-columns: 58px minmax(0, 1.7fr) repeat(var(--n1), minmax(0, 1fr)); width: 100%; min-width: 0; }
 .up-hd { min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; line-height: 1.15; padding: 3px 0 5px; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
 .up-hd b { display: block; font-size: 12px; font-weight: 700; color: var(--ink); }
 .up-hd small { display: block; font-size: 10.5px; }
@@ -690,7 +693,7 @@ const DayPage = {
     });
     const hol = cols.map(c => Holidays.name(c) || '');
     const mon = (c) => dowOf(c) === 1;
-    let h = '<div class="up-grid" style="--n:' + N + '"><div class="up-lb up-hd"></div>';
+    let h = '<div class="up-grid" style="--n:' + N + ';--n1:' + (N - 1) + '"><div class="up-lb up-hd"></div>';
     cols.forEach((c, i) => {
       const dw = dowOf(c), dd = +c.slice(8, 10);
       h += `<div class="up-hd${i === 0 ? ' cur' : ''}${dw === 0 || hol[i] ? ' sun' : dw === 6 ? ' sat' : ''}${mon(c) && i ? ' wk' : ''}${hol[i] ? ' hol' : ''}" title="${esc(fmtMD(c) + (hol[i] ? ' ' + hol[i] : ''))}"><b>${i === 0 || dd === 1 ? (+c.slice(5, 7)) + '/' + dd : dd}</b><small>${DOW[dw]}</small></div>`;

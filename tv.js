@@ -952,7 +952,15 @@ const TvBox = {
     this._tickB = (ts) => this._tick(ts);
     this._setDial();
 
+    // TV 화면을 누르면 meong 페이지를 새 창(새 탭)으로 연다 — 지금 창은 그대로
+    this.scr.style.cursor = 'pointer';
+    this.scr.title = '눌러서 새 창으로 열기';
     el.addEventListener('click', (e) => {
+      if (e.target.closest('.tv-scr')) {
+        e.stopPropagation();
+        window.open('https://denzel0304.github.io/Softs707/meong.html', '_blank', 'noopener');
+        return;
+      }
       const b = e.target.closest('[data-tv]');
       if (!b) return;
       e.stopPropagation();
