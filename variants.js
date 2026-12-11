@@ -17,6 +17,78 @@ const Variants = {
     if (!this._stickOn) { this._stickOn = true; window.addEventListener('resize', debounce(() => this.stickTabs($('#main')), 100)); }
   },
 
+  /* ---------- 제작 문구 안내 (2026-12-11): 탭마다 Claude('모고 변형문제' 프로젝트)에게 줄 파일 · 할 말 · 복사 ---------- */
+  GUIDE: [
+    { k: 'mx', label: '변형문제', items: [
+      { t: '모의고사 변형문제 (문항 은행, 13단계)', f: '원문 zip (예: 26년 10월 고2_1단계_원문(탑재X).zip) — 없으면 문제지·해설지 PDF 2개',
+        say: ['모의고사 변형문제 만들어줘 — 2026년 10월 고2', '모의고사 변형문제 이어서 해줘 — 2026년 10월 고2'],
+        r: '한 번에 한 단계씩 해요. 다음 단계는 새 창에서 "이어서 해줘"로. 결과 파일은 이 탭 파일 올리기로 올려요.' },
+      { t: '모의고사 삽입·순서 문제', f: '원문 zip — 없으면 문제지·해설지 PDF 2개',
+        say: ['삽입·순서 문제 만들어줘 — 2026년 10월 고2'],
+        r: '삽입·순서 업로드 파일 2개가 나와요. 이 탭 파일 올리기로 올려요.' },
+      { t: '교과서 변형문제 (8단계, 삽입·순서 포함)', f: '원문 zip (예: 영어2_능률 오_1과_1단계_원문(탑재X).zip) — 없으면 HWP 2개 (교과서 원문 + EXAM4YOU 내용정리 플러스)',
+        say: ['교과서 변형문제 만들어줘 — 영어2_능률 오_1과', '교과서 변형문제 이어서 해줘 — 영어2_능률 오_1과'],
+        r: '문항 은행과 삽입·순서 파일이 나와요. 이 탭 파일 올리기로 올려요.' },
+    ] },
+    { k: 'nt', label: '제목+동반의어', items: [
+      { t: '모의고사 제목+동반의어', f: '원문 zip — 없으면 문제지·해설지 PDF 2개',
+        say: ['2026년 10월 고2 모의고사, 제목, 동반의어 만들어줘'], r: '이 탭 파일 올리기로 올려요.' },
+      { t: '교과서 제목+동반의어', f: '원문 zip — 없으면 HWP 2개 (교과서 원문 + EXAM4YOU 내용정리 플러스)',
+        say: ['교과서 영어2 능률오 1과, 제목, 동반의어 만들어줘'], r: '이 탭 파일 올리기로 올려요.' },
+    ] },
+    { k: 'l4', label: '수업용 자료', items: [
+      { t: '모의고사 수업용 자료 4종 (수업용 자료 · 한줄 해석 · 스크램블 · 백지노트)', f: '원문 zip — 없으면 문제지·해설지 PDF 2개',
+        say: ['2026년 10월 고2 모의고사, 수업용 자료 4종 만들어줘'],
+        r: '이 탭 파일 올리기로 올려요. 같은 회차의 제목+동반의어도 올려 두어야 4쪽이 다 그려져요.' },
+    ] },
+    { k: 'vt', label: '단어 시험', items: [
+      { t: '모의고사 단어 DB', f: '원문 zip — 없으면 문제지·해설지 PDF 2개',
+        say: ['26년 10월 고2, 단어 추출해줘'], r: '이 탭 파일 올리기로 올려요.' },
+      { t: '교과서 단어 DB', f: '원문 zip — 없으면 HWP 2개 (교과서 원문 + EXAM4YOU 내용정리 플러스)',
+        say: ['교과서 영어2 능률오 1과, 단어 추출해줘'], r: '이 탭 파일 올리기로 올려요.' },
+    ] },
+    { k: 'wr', label: '서술형', items: [
+      { t: '서술형 조건 파일', f: '이 탭 "추출하기"로 받은 파일',
+        say: ['서술형에서 추출한 파일이야. 조건 파일 만들어줘.'], r: '이 탭 "조건 파일 올리기"로 올려요.' },
+    ] },
+    { k: 'gm', label: '중등 문법문제', items: [
+      { t: '중등 문법 문제 은행 (6단계)', f: '파일 없음 — 학년 + 문법 이름만',
+        say: ['중2 접속사 if 문제 은행 만들어줘', '문제 은행 이어서 해줘 — 중2 접속사 if'],
+        r: '1단계 계획을 확정하면 끝까지 이어서 해요. 문장 은행 · 개념정리 json 2개를 이 탭 파일 올리기로 함께 올려요.' },
+    ] },
+  ],
+  copyText(txt) {
+    const ok = () => toast('복사했습니다'), fall = () => {
+      try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove(); ok(); } catch (e) { toast('복사하지 못했습니다'); }
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(ok, fall); else fall();
+  },
+  guide() {
+    let cur = this.GUIDE.some(g => g.k === this.tab) ? this.tab : 'mx';
+    const tabs = () => `<div class="xg-tabs">${this.GUIDE.map(g => `<button type="button" class="xg-tab${g.k === cur ? ' on' : ''}" data-xgtab="${g.k}">${esc(g.label)}</button>`).join('')}</div>`;
+    const list = () => this.GUIDE.find(g => g.k === cur).items.map((it, i) => `<div class="xg-item">
+        <div class="xg-t">${esc(it.t)}</div>
+        <div class="xg-f"><span class="xg-lb">함께 줄 파일</span>${esc(it.f)}</div>
+        ${it.say.map((s, j) => `<div class="xg-say"><span class="xg-lb">${it.say.length > 1 ? (j ? '이어 하기' : '처음') : '할 말'}</span><code>${esc(s)}</code>
+          <button type="button" class="btn sm" data-xgcopy="${i}:${j}">복사</button></div>`).join('')}
+        ${it.r ? `<div class="xg-r">${esc(it.r)}</div>` : ''}</div>`).join('');
+    Modal.open({
+      title: '제작 문구 안내', size: 'lg', autofocus: false,
+      body: `<p class="small soft" style="margin:0 0 10px">Claude의 '모고 변형문제' 프로젝트 안 대화에서 말해요. 복사한 뒤 연도·월·학년(교과서는 과)만 바꾸세요.</p>
+        <div data-xgtabs>${tabs()}</div><div data-xglist>${list()}</div>`,
+      onMount: (b) => {
+        b.addEventListener('click', (e) => {
+          const tb = e.target.closest('[data-xgtab]');
+          if (tb) { cur = tb.dataset.xgtab; $('[data-xgtabs]', b).innerHTML = tabs(); $('[data-xglist]', b).innerHTML = list(); return; }
+          const cp = e.target.closest('[data-xgcopy]');
+          if (cp) { const [i, j] = cp.dataset.xgcopy.split(':').map(Number); this.copyText(this.GUIDE.find(g => g.k === cur).items[i].say[j]); }
+        });
+      },
+      buttons: [{ text: '닫기', cls: 'primary', primary: true }],
+    });
+  },
+
   /* ---------- 공통 머리 · 탭 ---------- */
   headHtml() {
     return `<div class="page-head"><h1>변형 문제</h1>${Sync.headHtml()}</div>`;

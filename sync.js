@@ -299,7 +299,8 @@ const Sync = {
   },
   statusHtml() {
     this.ensure();
-    return this.stateHtml() + '<button type="button" class="btn sm" data-x7f="manage" title="회차·과마다 탑재 현황 · 원문 · 판단 파일 · 휴지통을 한 곳에서 관리해요">서버 자료관리</button>';
+    return this.stateHtml() + '<button type="button" class="btn" data-x7f="manage" title="회차·과마다 탑재 현황 · 원문 · 판단 파일 · 휴지통을 한 곳에서 관리해요">서버 자료관리</button>'
+      + '<button type="button" class="btn" data-x7f="guide" title="탭마다 Claude에게 무슨 파일을 주고 뭐라고 말하면 만들어 주는지 봐요 (복사 가능)">제작 문구 안내</button>';
   },
   paint() {
     const el = $('#main .x7-sync'); if (el) el.innerHTML = this.statusHtml();
@@ -311,6 +312,7 @@ const Sync = {
     const a = b.dataset.x7f;
     if (a === 'retry') { this.st.err = ''; this.paint(); this.run(); }
     else if (a === 'manage') this.manage();
+    else if (a === 'guide') Variants.guide();
     return true;
   },
 
@@ -737,6 +739,15 @@ const Sync = {
   st.textContent = `
 #main[data-page="variants"] .x7-sync { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 .x7-sst { font-size: 13.5px; }
+.xg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.xg-tab { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13.5px; cursor: pointer; color: var(--ink-soft); }
+.xg-tab.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 700; }
+.xg-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.xg-t { font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+.xg-f, .xg-say { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 13.5px; flex-wrap: wrap; }
+.xg-lb { display: inline-block; min-width: 76px; font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+.xg-say code { flex: 1 1 260px; background: var(--accent-soft); border-radius: 6px; padding: 6px 10px; font-family: inherit; font-size: 14px; user-select: all; }
+.xg-r { margin-top: 6px; font-size: 12.5px; color: var(--ink-soft); }
 .x7-sst.ok, .x7-sst.soft { color: var(--ink-soft); }
 .x7-sst.bad { color: var(--danger); font-weight: 700; }
 .x7-sst.warn { color: #A9650B; font-weight: 600; }
