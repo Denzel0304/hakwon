@@ -5,6 +5,9 @@
          w 단어 · k 우리말 뜻 · d 영영풀이(품사 표시 포함 그대로) · s 예문(빈칸 = ___) · a 빈칸 정답(예문 형태 그대로, 빈칸 수만큼)
          t 예문 해석 · ex 3단계 오답 선지로 쓰면 정답이 될 수도 있는 단어 · conflicts 뜻이 겹쳐 한 문항에 같이 내면 안 되는 짝
        → 이 PC 저장소 (변형문제 탭과 같은 IndexedDB 'mg77_bank', key '#engdef|세트id', kind '#engdef') · 서버 자동 동기화 (sync.js)
+   · 화면에서 고치기 (2026-12-13): 과마다 [수정] → 단어·우리말 뜻·영영풀이 고치기 · 단어 추가·삭제 · 과 번호 (예문은 파일로만)
+       [＋ 새 과] 직접 만들기 (있는 교과서 또는 새 교과서) · 교과서 줄의 [이름 바꾸기]·[교과서 삭제] = 그 교과서의 모든 과
+       파일을 올릴 때 같은 id 또는 같은 학년·교과서·과가 있으면 그것을 바꿈
    · 출제 (인쇄 창): 범위(과 여러 개) · 단계(1~5, 기본 아무것도 안 고름) · 단계별 문항 수(10~50 · 전체) · 5단계 보기(10개씩)·해석 힌트
        1 단어→뜻 (4지) · 2 영영풀이→단어 (5지) · 3 예문 빈칸 고르기 (5지, 예문 형태 그대로) · 4 영영풀이 판별 (틀린 것 / 바른 것의 개수)
        5 쓰기 (영영풀이 보고 영어+뜻 · 예문 빈칸 쓰기)
@@ -19,6 +22,8 @@ const EngDef = {
 
   // 화면
   sid: '',                // 보고 있는 과 (세트 id)
+  editing: false,         // 단어 표 수정 중
+  draft: null,            // 수정 중인 내용 { lesson, words:[{ id?, w, k, d, _o(원래 단어) }] }
   // 인쇄 창 — 앱을 켜 둔 동안 기억
   picks: new Set(),       // 고른 과
   steps: new Set(),       // 고른 단계 (처음엔 비어 있음)
@@ -74,11 +79,12 @@ const EngDef = {
       return;
     }
     const all = this.list();
-    if (this.sid && !all.some(x => x.id === this.sid)) this.sid = '';
+    if (this.sid && !all.some(x => x.id === this.sid)) { this.sid = ''; this.editing = false; this.draft = null; }
     const cur = this.sid ? all.find(x => x.id === this.sid) : null;
     const books = [...new Set(all.map(x => this.bookOf(x)))];
     let h = Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-edsel style="min-width:260px"><option value="">과를 고르세요</option>${books.map(b => `<optgroup label="${esc(b)}">${all.filter(x => this.bookOf(x) === b).map(x => `<option value="${esc(x.id)}" ${cur && cur.id === x.id ? 'selected' : ''}>${esc(this.label(x))}</option>`).join('')}</optgroup>`).join('')}</select>
+      <button class="btn ghost" data-eda="new" title="교과서·과를 직접 만들어 단어를 넣어요">＋ 새 과</button>
       <span style="flex:1"></span>
       <button class="btn" data-eda="down" title="${cur ? '이 과의 단어 DB(json)를 내려받음' : '모든 과의 단어 DB(json)를 zip 하나로 내려받음'}">${cur ? '이 과 내려받기' : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-eda="up" title="단어 DB(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
@@ -89,38 +95,124 @@ const EngDef = {
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);
     main.onchange = (e) => {
-      if (e.target.matches('[data-edsel]')) { this.sid = e.target.value; App.render(true); return; }
+      if (e.target.matches('[data-edsel]')) { this.go(e.target.value); return; }
       if (e.target.matches('[data-edfile]')) { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) this.upload(fs); }
     };
-    main.oninput = null; main.onkeydown = null;
+    main.oninput = (e) => { if (this.editing) this.edInput(e); };
+    main.onkeydown = null;
+  },
+  // 다른 과로 (고치던 것이 있으면 물어봄)
+  go(id) {
+    if (this.editing && this.dirty() && !confirm('고친 내용을 저장하지 않고 나갈까요?')) { App.render(); return; }
+    this.sid = id; this.editing = false; this.draft = null; App.render(true);
   },
 
   listHtml(all) {
-    if (!all.length) return `<div class="panel"><div class="empty">올린 영영풀이 단어 DB가 없습니다.<br>“파일 올리기”로 Claude가 만든 <b>단어 DB</b>(…_영영풀이.json, 과마다 1개)를 올리세요. 한 번에 여러 개를 골라도 돼요.</div></div>`;
-    return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>학년</th><th>교과서</th><th>과</th><th class="num">단어</th><th class="num">예문</th><th>올린 날</th></tr></thead><tbody>${all.map(x => {
-      const s = x.db.set;
-      return `<tr class="click" data-edgo="${esc(x.id)}"><td class="nowrap">${esc(s.grade)}</td><td class="nowrap">${esc(s.book)}</td>
-        <td><b>${esc(this.lessonName(s))}</b></td>
-        <td class="num">${x.db.words.length}</td><td class="num">${this.nSent(x.db)}</td><td class="nowrap small soft">${esc(fmtDate(String(x.at || '').slice(0, 10), false))}</td></tr>`;
+    if (!all.length) return `<div class="panel"><div class="empty">올린 영영풀이 단어 DB가 없습니다.<br>“파일 올리기”로 Claude가 만든 <b>단어 DB</b>(…_영영풀이.json, 과마다 1개)를 올리거나, “＋ 새 과”로 직접 만드세요.</div></div>`;
+    const books = [...new Set(all.map(x => this.bookOf(x)))];
+    return `<div class="tbl-wrap"><table class="tbl compact ed-lt"><thead><tr><th>과</th><th class="num">단어</th><th class="num">예문</th><th>날짜</th></tr></thead><tbody>${books.map(bk => {
+      const xs = all.filter(x => this.bookOf(x) === bk), s0 = xs[0].db.set;
+      return `<tr class="ed-grp"><td colspan="4"><div class="ed-grph"><span class="gm-grade">${esc(s0.grade)}</span><b>${esc(s0.book)}</b><span class="small soft">${xs.length}개 과</span><span style="flex:1"></span>
+          <button type="button" class="btn sm ghost" data-edbk="rename" data-bk="${esc(bk)}">이름 바꾸기</button>
+          <button type="button" class="btn sm ghost danger" data-edbk="del" data-bk="${esc(bk)}">교과서 삭제</button></div></td></tr>` +
+        xs.map(x => `<tr class="click" data-edgo="${esc(x.id)}"><td class="ed-lsn"><b>${esc(this.lessonName(x.db.set))}</b></td>
+          <td class="num">${x.db.words.length}</td><td class="num">${this.nSent(x.db)}</td><td class="nowrap small soft">${esc(fmtDate(String(x.at || '').slice(0, 10), false))}</td></tr>`).join('');
     }).join('')}</tbody></table></div>
-    <p class="small muted in-tip">줄을 누르면 단어를 볼 수 있어요. 단어 DB는 서버에 저장되어 다른 기기에도 자동으로 같아져요 (지운 것은 맨 위 휴지통에서 30일 동안 되살릴 수 있어요).</p>`;
+    <p class="small muted in-tip">과를 누르면 단어를 보고 고칠 수 있어요. 단어 DB는 서버에 저장되어 다른 기기에도 자동으로 같아져요 (지운 것은 맨 위 휴지통에서 30일 동안 되살릴 수 있어요).</p>`;
   },
 
+  sentHtml(w) { return w.s ? esc(w.s).split('___').map((p, i, arr) => p + (i < arr.length - 1 ? `<u class="ed-ans">${esc((w.a || [])[i] || '')}</u>` : '')).join('') + (w.t ? `<div class="small soft">${esc(w.t)}</div>` : '') : '<span class="small soft">—</span>'; },
   oneHtml(x) {
     const s = x.db.set;
-    const sent = (w) => w.s ? esc(w.s).split('___').map((p, i, arr) => p + (i < arr.length - 1 ? `<u class="ed-ans">${esc((w.a || [])[i] || '')}</u>` : '')).join('') : '<span class="small soft">—</span>';
+    if (this.editing && this.draft) return this.editHtml(x);
     return `<div class="panel"><div class="wx-bar"><span class="gm-grade">${esc(s.grade)}</span><b class="wx-mname">${esc(s.book)} · ${esc(this.lessonName(s))}</b>
         <span class="small soft">단어 ${x.db.words.length} · 예문 ${this.nSent(x.db)}</span>
-        <span style="flex:1"></span><button type="button" class="btn sm ghost danger" data-eda="del">이 과 삭제</button></div>
-      <div class="tbl-wrap" style="margin-top:10px"><table class="tbl compact ed-wt"><thead><tr><th class="num">#</th><th>단어</th><th>우리말 뜻</th><th>영영풀이</th><th>예문 (빈칸 정답)</th></tr></thead><tbody>
+        <span style="flex:1"></span><button type="button" class="btn sm ghost danger" data-eda="del">이 과 삭제</button><button type="button" class="btn sm primary" data-eda="edit">수정</button></div>
+      ${x.db.words.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="tbl compact ed-wt"><thead><tr><th class="num">#</th><th>단어</th><th>우리말 뜻</th><th>영영풀이</th><th>예문 (빈칸 정답)</th></tr></thead><tbody>
       ${x.db.words.map((w, i) => `<tr><td class="num">${i + 1}</td><td class="nowrap"><b class="ed-en">${esc(w.w)}</b></td><td>${esc(w.k)}</td><td class="ed-en">${esc(w.d)}</td>
-        <td class="ed-en">${sent(w)}${w.t ? `<div class="small soft">${esc(w.t)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+        <td class="ed-en">${this.sentHtml(w)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty">아직 단어가 없어요. “수정”을 눌러 단어를 넣으세요.</div>'}</div>`;
+  },
+
+  /* ---------- 수정 (draft 를 고치고 저장) — 단어·뜻·영영풀이·과 번호. 예문은 파일로만 ---------- */
+  startEdit() {
+    const x = this.get(this.sid); if (!x) return;
+    this.draft = { lesson: String(x.db.set.lesson), words: x.db.words.map(w => ({ id: w.id, w: w.w, k: w.k, d: w.d, _o: w.w })) };
+    this.editing = true; App.render();
+  },
+  dirty() {
+    const x = this.get(this.sid); if (!x || !this.draft) return false;
+    const now = JSON.stringify([String(this.draft.lesson).trim(), this.draft.words.map(w => [w.id || '', w.w, w.k, w.d])]);
+    const was = JSON.stringify([String(x.db.set.lesson), x.db.words.map(w => [w.id || '', w.w, w.k, w.d])]);
+    return now !== was;
+  },
+  editHtml(x) {
+    const s = x.db.set, d = this.draft, byId = new Map(x.db.words.map(w => [w.id, w]));
+    return `<div class="panel"><div class="wx-bar"><span class="gm-grade">${esc(s.grade)}</span><b class="wx-mname">${esc(s.book)} ·</b>
+        <label class="ed-lsnin">과 <input type="text" data-edf="lesson" value="${esc(d.lesson)}" aria-label="과 번호" autocomplete="off"></label>
+        <span class="small soft">단어 ${d.words.length}</span><span style="flex:1"></span>
+        <button type="button" class="btn sm" data-eda="cancel">취소</button><button type="button" class="btn sm primary" data-eda="save">저장</button></div>
+      <p class="small muted" style="margin:8px 0 0">단어 · 우리말 뜻 · 영영풀이를 고치고, 줄을 더하거나(＋) 지울(✕) 수 있어요. 예문은 여기서 고칠 수 없어요 (단어 DB 파일로만). 다 고치면 <b>저장</b>을 누르세요.</p>
+      <div class="tbl-wrap" style="margin-top:8px"><table class="tbl compact ed-wt ed-ed"><thead><tr><th class="num">#</th><th>단어</th><th>우리말 뜻</th><th>영영풀이</th><th>예문</th><th></th></tr></thead><tbody>
+      ${d.words.map((w, i) => { const o = w.id ? byId.get(w.id) : null; return `<tr><td class="num">${i + 1}</td>
+        <td><input type="text" class="ed-en" data-edf="${i}.w" value="${esc(w.w)}" placeholder="단어" autocomplete="off"></td>
+        <td><input type="text" data-edf="${i}.k" value="${esc(w.k)}" placeholder="우리말 뜻" autocomplete="off"></td>
+        <td><textarea rows="2" class="ed-en" data-edf="${i}.d" placeholder="영영풀이">${esc(w.d)}</textarea></td>
+        <td class="ed-en ed-sro">${o ? this.sentHtml(o) : '<span class="small soft">—</span>'}</td>
+        <td><button type="button" class="btn sm ghost danger gm-x" data-eddel="${i}" title="이 단어 지우기${o && o.s ? ' (예문도 함께 지워져요)' : ''}">✕</button></td></tr>`; }).join('')}</tbody></table></div>
+      <div style="margin-top:8px"><button type="button" class="btn sm ghost" data-eda="addw">＋ 단어 추가</button></div></div>`;
+  },
+  edInput(e) {
+    const t = e.target.closest('[data-edf]'); if (!t || !this.draft) return;
+    const f = t.dataset.edf;
+    if (f === 'lesson') { this.draft.lesson = t.value; return; }
+    const [i, k] = f.split('.'); const w = this.draft.words[+i]; if (w) w[k] = t.value;
+  },
+  edRerender(focusLast) {
+    const sc = $('#main').scrollTop; App.render(); $('#main').scrollTop = sc;
+    if (focusLast) { const ins = $$('#main [data-edf$=".w"]'); const l = ins[ins.length - 1]; if (l) { l.focus(); l.scrollIntoView({ block: 'nearest' }); } }
+  },
+  async saveEdit() {
+    const x = this.get(this.sid), rec = Banks.files.get(this.key(this.sid)); if (!x || !rec || !this.draft) return;
+    const tr = (v) => String(v == null ? '' : v).trim();
+    let lesson = tr(this.draft.lesson);
+    if (!lesson) { toast('과 번호를 넣으세요.'); return; }
+    if (/^\d+(\.\d+)?$/.test(lesson)) lesson = Number(lesson);
+    const s = x.db.set;
+    if (this.list().some(y => y.id !== x.id && y.db.set.grade === s.grade && y.db.set.book === s.book && String(y.db.set.lesson) === String(lesson))) { toast(`${s.grade} ${s.book}에 ${this.lessonName({ lesson })}가 이미 있어요.`); return; }
+    const rows = this.draft.words.map(w => ({ id: w.id, w: tr(w.w), k: tr(w.k), d: tr(w.d), _o: w._o })).filter(w => w.w || w.k || w.d);
+    const bad = rows.findIndex(w => !w.w || !w.k || !w.d);
+    if (bad >= 0) { toast(`${bad + 1}번째 단어에 빈 칸이 있어요 (단어·뜻·영영풀이 모두 필요).`); return; }
+    const seen = new Set();
+    for (const w of rows) { if (seen.has(w.w)) { toast(`“${w.w}”가 두 번 있어요.`); return; } seen.add(w.w); }
+    // 단어 이름을 바꿨으면 이 과의 ex · conflicts 도 같이 바꿈
+    const ren = new Map(rows.filter(w => w.id && w._o && w._o !== w.w).map(w => [w._o, w.w]));
+    const rn = (v) => ren.has(v) ? ren.get(v) : v;
+    const old = new Map(x.db.words.map(w => [w.id, w]));
+    const pre = 'L' + String(typeof lesson === 'number' ? lesson : s.lesson).padStart(2, '0') + '-';
+    let seq = x.db.words.reduce((m, w) => Math.max(m, parseInt(String(w.id || '').split('-').pop(), 10) || 0), 0);
+    const words = rows.map(w => {
+      const o = w.id ? old.get(w.id) : null;
+      const n = Object.assign({}, o || {}, { id: w.id || (pre + String(++seq).padStart(2, '0')), w: w.w, k: w.k, d: w.d });
+      if (n.ex) n.ex = n.ex.map(rn);
+      return n;
+    });
+    const db = Object.assign({}, x.db, { set: Object.assign({}, s, { lesson }), words });
+    if (Array.isArray(x.db.conflicts)) db.conflicts = x.db.conflicts.map(p => p.map(rn));
+    try { await Banks.dbPut(Object.assign({}, rec, { db, at: new Date().toISOString() })); }
+    catch (e) { alertDlg('저장하지 못했습니다', '이 PC의 저장소에 넣지 못했습니다. 다시 해 보세요.'); return; }
+    this.editing = false; this.draft = null; this._cache = null;
+    toast('저장했습니다'); App.render();
   },
 
   onClick(e, main) {
     if (Variants.commonClick(e, main)) return;
     const go = e.target.closest('tr[data-edgo]');
-    if (go) { this.sid = go.dataset.edgo; App.render(true); return; }
+    if (go) { this.go(go.dataset.edgo); return; }
+    const bk = e.target.closest('[data-edbk]');
+    if (bk) { if (bk.dataset.edbk === 'rename') this.renameBook(bk.dataset.bk); else this.delBook(bk.dataset.bk); return; }
+    const dl = e.target.closest('[data-eddel]');
+    if (dl && this.editing) { this.draft.words.splice(+dl.dataset.eddel, 1); this.edRerender(); return; }
     const b = e.target.closest('[data-eda]');
     if (!b || b.disabled) return;
     const a = b.dataset.eda;
@@ -128,6 +220,87 @@ const EngDef = {
     if (a === 'down') { this.download(this.sid); return; }
     if (a === 'print') { this.openPrint(); return; }
     if (a === 'del') { this.del(this.sid); return; }
+    if (a === 'new') { this.newLesson(); return; }
+    if (a === 'edit') { this.startEdit(); return; }
+    if (a === 'cancel') { if (this.dirty() && !confirm('고친 내용을 버릴까요?')) return; this.editing = false; this.draft = null; App.render(); return; }
+    if (a === 'save') { this.saveEdit(); return; }
+    if (a === 'addw') { this.draft.words.push({ w: '', k: '', d: '' }); this.edRerender(true); return; }
+  },
+
+  /* ---------- 새 과 · 교과서 이름 바꾸기 · 교과서 삭제 ---------- */
+  books() {
+    const m = new Map();
+    this.list().forEach(x => { const k = this.bookOf(x); if (!m.has(k)) m.set(k, { key: k, grade: x.db.set.grade, book: x.db.set.book, xs: [] }); m.get(k).xs.push(x); });
+    return [...m.values()];
+  },
+  sameLesson(grade, book, lesson, exceptId) { return this.list().find(y => y.id !== exceptId && y.db.set.grade === grade && y.db.set.book === book && String(y.db.set.lesson) === String(lesson)) || null; },
+  newLesson() {
+    if (this.editing && this.dirty() && !confirm('고친 내용을 저장하지 않고 나갈까요?')) return;
+    const B = this.books(), cur = this.get(this.sid);
+    const sel = cur ? this.bookOf(cur) : (B[0] ? B[0].key : '__new');
+    const body = `<div class="ed-nl">
+      <label class="pr-fld"><span>교과서</span><select data-nlb>${B.map(b => `<option value="${esc(b.key)}" ${b.key === sel ? 'selected' : ''}>${esc(b.key)}</option>`).join('')}<option value="__new" ${sel === '__new' ? 'selected' : ''}>＋ 새 교과서…</option></select></label>
+      <div data-nlnew ${sel === '__new' ? '' : 'hidden'}>
+        <label class="pr-fld"><span>학년</span><input type="text" data-nlg maxlength="10" autocomplete="off"></label>
+        <label class="pr-fld"><span>교과서 (출판사·저자)</span><input type="text" data-nlbk maxlength="40" autocomplete="off"></label></div>
+      <label class="pr-fld"><span>과 번호</span><input type="text" data-nll maxlength="10" autocomplete="off"></label>
+      <p class="small muted" style="margin:6px 0 0">만든 뒤 “수정”으로 단어를 넣어요. 예문은 단어 DB 파일로만 넣을 수 있어요.</p></div>`;
+    Modal.open({
+      title: '새 과 만들기', size: 'sm', body,
+      onMount: (b) => { $('[data-nlb]', b).addEventListener('change', (e) => { $('[data-nlnew]', b).hidden = e.target.value !== '__new'; }); },
+      buttons: [{ text: '취소' }, { text: '만들기', cls: 'primary', primary: true, onClick: async (m) => {
+        const b = m.body, v = $('[data-nlb]', b).value, tr = (q) => $(q, b).value.trim();
+        let grade, book;
+        if (v === '__new') { grade = tr('[data-nlg]'); book = tr('[data-nlbk]'); if (!grade || !book) { toast('학년과 교과서 이름을 넣으세요.'); return false; } }
+        else { const bb = B.find(x => x.key === v); grade = bb.grade; book = bb.book; }
+        let lesson = tr('[data-nll]');
+        if (!lesson) { toast('과 번호를 넣으세요.'); return false; }
+        if (/^\d+(\.\d+)?$/.test(lesson)) lesson = Number(lesson);
+        if (this.sameLesson(grade, book, lesson)) { toast(`${grade} ${book}에 ${this.lessonName({ lesson })}가 이미 있어요.`); return false; }
+        const id = 'man-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const db = { format: this.FMT, set: { id, grade, book, lesson }, words: [], conflicts: [] };
+        try { await Banks.dbPut({ key: this.key(id), matId: '', kind: this.KIND, sid: id, at: new Date().toISOString(), db }); }
+        catch (e) { alertDlg('만들지 못했습니다', '이 PC의 저장소에 넣지 못했습니다. 다시 해 보세요.'); return false; }
+        this.sid = id; this._cache = null;
+        this.draft = { lesson: String(lesson), words: [{ w: '', k: '', d: '' }] }; this.editing = true;
+        App.render(true);
+        setTimeout(() => { const i = $('#main [data-edf="0.w"]'); if (i) i.focus(); }, 30);
+        return true;
+      } }],
+    });
+  },
+  renameBook(key) {
+    const bk = this.books().find(b => b.key === key); if (!bk) return;
+    const body = `<label class="pr-fld"><span>학년</span><input type="text" data-rbg maxlength="10" value="${esc(bk.grade)}" autocomplete="off"></label>
+      <label class="pr-fld"><span>교과서 (출판사·저자)</span><input type="text" data-rbb maxlength="40" value="${esc(bk.book)}" autocomplete="off"></label>
+      <p class="small muted" style="margin:6px 0 0">이 교과서의 ${bk.xs.length}개 과가 함께 바뀌어요.</p>`;
+    Modal.open({
+      title: '교과서 이름 바꾸기', size: 'sm', body,
+      buttons: [{ text: '취소' }, { text: '바꾸기', cls: 'primary', primary: true, onClick: async (m) => {
+        const grade = $('[data-rbg]', m.body).value.trim(), book = $('[data-rbb]', m.body).value.trim();
+        if (!grade || !book) { toast('학년과 교과서 이름을 넣으세요.'); return false; }
+        if (grade === bk.grade && book === bk.book) return true;
+        const ids = new Set(bk.xs.map(x => x.id));
+        const clash = bk.xs.find(x => { const y = this.sameLesson(grade, book, x.db.set.lesson, x.id); return y && !ids.has(y.id); });
+        if (clash) { toast(`${grade} ${book}에 ${this.lessonName(clash.db.set)}가 이미 있어서 바꿀 수 없어요.`); return false; }
+        try {
+          for (const x of bk.xs) {
+            const rec = Banks.files.get(this.key(x.id));
+            await Banks.dbPut(Object.assign({}, rec, { db: Object.assign({}, rec.db, { set: Object.assign({}, rec.db.set, { grade, book }) }), at: new Date().toISOString() }));
+          }
+        } catch (e) { alertDlg('바꾸지 못했습니다', '이 PC의 저장소에 넣지 못했습니다. 다시 해 보세요.'); return false; }
+        this._cache = null; toast('교과서 이름을 바꿨습니다'); App.render();
+        return true;
+      } }],
+    });
+  },
+  async delBook(key) {
+    const bk = this.books().find(b => b.key === key); if (!bk) return;
+    if (!await confirmDlg(`“${key}” 교과서의 ${bk.xs.length}개 과(단어 ${bk.xs.reduce((n, x) => n + x.db.words.length, 0)}개)를 모두 지울까요?\n(모든 기기에서 지워지고, 서버 휴지통에 30일 동안 남아요)`, '삭제', true)) return;
+    try { for (const x of bk.xs) { await Banks.dbDel(this.key(x.id)); this.picks.delete(x.id); } }
+    catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); App.render(); return; }
+    if (bk.xs.some(x => x.id === this.sid)) { this.sid = ''; this.editing = false; this.draft = null; }
+    this._cache = null; toast('교과서를 지웠습니다'); App.render();
   },
 
   /* ---------- 올리기 · 지우기 · 내려받기 ---------- */
@@ -135,7 +308,7 @@ const EngDef = {
     if (!d || d.format !== this.FMT) return '영영풀이 단어 DB 형식이 아닙니다';
     const s = d.set || {};
     if (!s.id || !s.grade || !s.book || s.lesson == null || s.lesson === '') return 'set(id·grade·book·lesson)이 없습니다';
-    if (!Array.isArray(d.words) || !d.words.length) return '단어가 없습니다';
+    if (!Array.isArray(d.words)) return '단어가 없습니다';
     const seen = new Set();
     for (const w of d.words) {
       if (!w || !w.w || !w.k || !w.d) return `단어 ${w && w.w ? w.w : '?'}에 빠진 칸(w·k·d)이 있습니다`;
@@ -151,6 +324,7 @@ const EngDef = {
     return '';
   },
   async upload(files) {
+    if (this.editing && this.dirty() && !confirm('고친 내용을 저장하지 않고 파일을 올릴까요?')) return;
     const ok = [], bad = [];
     for (const f of files) {
       let d; try { d = JSON.parse(await f.text()); } catch (e) { bad.push(`${f.name}: json을 읽지 못했어요`); continue; }
@@ -158,12 +332,19 @@ const EngDef = {
       if (er) bad.push(`${f.name}: ${er}${d && d.format && d.format !== this.FMT ? ` (${this.FMT}만 올릴 수 있어요)` : ''}`); else ok.push(d);
     }
     if (!ok.length) { alertDlg('올리지 못했습니다', bad.join('\n')); return; }
-    const lines = ok.map(d => `• ${d.set.grade} ${d.set.book} · ${this.lessonName(d.set)}: 단어 ${d.words.length} · 예문 ${this.nSent(d)}${this.get(d.set.id) ? ' (있던 것을 바꿈)' : ''}`);
+    // 같은 id, 또는 같은 학년·교과서·과(직접 만든 과 등)가 있으면 그것을 바꿈
+    const old = (d) => this.get(d.set.id) || this.sameLesson(d.set.grade, d.set.book, d.set.lesson, d.set.id);
+    const lines = ok.map(d => `• ${d.set.grade} ${d.set.book} · ${this.lessonName(d.set)}: 단어 ${d.words.length} · 예문 ${this.nSent(d)}${old(d) ? ' (있던 것을 바꿈)' : ''}`);
     if (!await confirmDlg(`다음 파일을 올릴까요?\n${lines.join('\n')}${bad.length ? `\n\n올리지 못하는 파일:\n${bad.join('\n')}` : ''}\n\n단어 DB는 서버에 저장되어 다른 기기에도 자동으로 같아져요.`, '올리기')) return;
     let n = 0;
     for (const d of ok) {
-      try { await Banks.dbPut({ key: this.key(d.set.id), matId: '', kind: this.KIND, sid: d.set.id, at: new Date().toISOString(), db: d }); n++; }
-      catch (e) { bad.push(`${d.set.id}: 저장하지 못했어요`); }
+      try {
+        const o = old(d);
+        await Banks.dbPut({ key: this.key(d.set.id), matId: '', kind: this.KIND, sid: d.set.id, at: new Date().toISOString(), db: d });
+        if (o && o.id !== d.set.id) { await Banks.dbDel(this.key(o.id)); if (this.sid === o.id) this.sid = d.set.id; if (this.picks.delete(o.id)) this.picks.add(d.set.id); }
+        if (this.sid === d.set.id) { this.editing = false; this.draft = null; }
+        n++;
+      } catch (e) { bad.push(`${d.set.id}: 저장하지 못했어요`); }
     }
     this._cache = null;
     toast(`${n}개 파일을 올렸습니다`);
@@ -174,7 +355,7 @@ const EngDef = {
     const x = this.get(id); if (!x) return;
     if (!await confirmDlg(`“${this.label(x)}” 단어 DB를 지울까요?\n(모든 기기에서 지워지고, 서버 휴지통에 30일 동안 남아요. 받은 json 파일로 다시 올릴 수도 있어요)`, '삭제', true)) return;
     try { await Banks.dbDel(this.key(id)); } catch (e) { alertDlg('지우지 못했습니다', '이 PC의 저장소에서 지우지 못했습니다. 다시 해 보세요.'); return; }
-    this.picks.delete(id); this.sid = ''; this._cache = null;
+    this.picks.delete(id); this.sid = ''; this.editing = false; this.draft = null; this._cache = null;
     toast('단어 DB를 지웠습니다'); App.render();
   },
   fname(x) { const s = x.db.set; return `${s.grade}_${s.book}_${this.lessonName(s)}_영영풀이`.replace(/[\\/:*?"<>|]+/g, ' ').trim(); },
@@ -584,6 +765,16 @@ const EngDef = {
   const st = document.createElement('style');
   st.textContent = `
 .ed-wt td { vertical-align: top; }
+.ed-lt .ed-grp td { background: var(--surface-2, var(--bg)); padding-top: 8px; padding-bottom: 8px; }
+.ed-grph { display: flex; align-items: center; gap: 8px; }
+.ed-lt .ed-lsn { padding-left: 28px; }
+.ed-ed input[type=text], .ed-ed textarea { width: 100%; font-size: 13px; }
+.ed-ed textarea { resize: vertical; min-height: 36px; }
+.ed-ed td:nth-child(2) { width: 16%; } .ed-ed td:nth-child(3) { width: 18%; } .ed-ed td:nth-child(4) { width: 34%; }
+.ed-sro { color: var(--muted); font-size: 12.5px; }
+.ed-lsnin { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.ed-lsnin input { width: 60px; text-align: center; }
+.ed-nl .pr-fld { margin-bottom: 8px; }
 .ed-en { font-family: Georgia, 'Times New Roman', serif; }
 .ed-ans { font-weight: 700; color: var(--accent, #1f4e79); text-underline-offset: 3px; }
 .ed-allb { display: flex; gap: 6px; margin-bottom: 8px; }
