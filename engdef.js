@@ -1,7 +1,7 @@
 /* =========================================================
    engdef.js — 변형 문제 › 중등 영영풀이 탭 (2026-12-13 · 중등 문법문제 오른쪽)
    · 올리는 파일: mg77-engdef-v1 (과마다 1개 · Claude 스킬 middle-engdef-db 가 만든 것 · 한 번에 여러 개)
-       { format, set:{ id, grade, book, lesson, title? }, words:[{ id, w, k, d, s?, a?, t?, ex? }], conflicts?:[[w, w], …] }
+       { format, set:{ id, grade, book, lesson }, words:[{ id, w, k, d, s?, a?, t?, ex? }], conflicts?:[[w, w], …] }
          w 단어 · k 우리말 뜻 · d 영영풀이(품사 표시 포함 그대로) · s 예문(빈칸 = ___) · a 빈칸 정답(예문 형태 그대로, 빈칸 수만큼)
          t 예문 해석 · ex 3단계 오답 선지로 쓰면 정답이 될 수도 있는 단어 · conflicts 뜻이 겹쳐 한 문항에 같이 내면 안 되는 짝
        → 이 PC 저장소 (변형문제 탭과 같은 IndexedDB 'mg77_bank', key '#engdef|세트id', kind '#engdef') · 서버 자동 동기화 (sync.js)
@@ -16,14 +16,13 @@ const EngDef = {
   CIR: ['①', '②', '③', '④', '⑤'],
   ABC: ['ⓐ', 'ⓑ', 'ⓒ', 'ⓓ', 'ⓔ'],
   STEPS: [[1, '1단계', '뜻 고르기'], [2, '2단계', '영영풀이 → 단어'], [3, '3단계', '예문 빈칸 고르기'], [4, '4단계', '영영풀이 판별'], [5, '5단계', '쓰기']],
-  CNTS: [['10', '10문항'], ['20', '20문항'], ['30', '30문항'], ['40', '40문항'], ['50', '50문항'], ['all', '전체']],
 
   // 화면
   sid: '',                // 보고 있는 과 (세트 id)
   // 인쇄 창 — 앱을 켜 둔 동안 기억
   picks: new Set(),       // 고른 과
   steps: new Set(),       // 고른 단계 (처음엔 비어 있음)
-  cnt: 'all',
+  cnt: 'all',             // 'all' 또는 직접 넣은 수 (단계마다)
   wbank: false,           // 5단계 보기 제공
   hint: false,            // 5단계 예문 해석 힌트
   withKey: true,          // 정답지 함께 인쇄
@@ -101,7 +100,7 @@ const EngDef = {
     return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>학년</th><th>교과서</th><th>과</th><th class="num">단어</th><th class="num">예문</th><th>올린 날</th></tr></thead><tbody>${all.map(x => {
       const s = x.db.set;
       return `<tr class="click" data-edgo="${esc(x.id)}"><td class="nowrap">${esc(s.grade)}</td><td class="nowrap">${esc(s.book)}</td>
-        <td><b>${esc(this.lessonName(s))}</b>${s.title ? ` <span class="small soft">${esc(s.title)}</span>` : ''}</td>
+        <td><b>${esc(this.lessonName(s))}</b></td>
         <td class="num">${x.db.words.length}</td><td class="num">${this.nSent(x.db)}</td><td class="nowrap small soft">${esc(fmtDate(String(x.at || '').slice(0, 10), false))}</td></tr>`;
     }).join('')}</tbody></table></div>
     <p class="small muted in-tip">줄을 누르면 단어를 볼 수 있어요. 단어 DB는 서버에 저장되어 다른 기기에도 자동으로 같아져요 (지운 것은 맨 위 휴지통에서 30일 동안 되살릴 수 있어요).</p>`;
@@ -111,7 +110,7 @@ const EngDef = {
     const s = x.db.set;
     const sent = (w) => w.s ? esc(w.s).split('___').map((p, i, arr) => p + (i < arr.length - 1 ? `<u class="ed-ans">${esc((w.a || [])[i] || '')}</u>` : '')).join('') : '<span class="small soft">—</span>';
     return `<div class="panel"><div class="wx-bar"><span class="gm-grade">${esc(s.grade)}</span><b class="wx-mname">${esc(s.book)} · ${esc(this.lessonName(s))}</b>
-        ${s.title ? `<span class="small soft">${esc(s.title)}</span>` : ''}<span class="small soft">단어 ${x.db.words.length} · 예문 ${this.nSent(x.db)}</span>
+        <span class="small soft">단어 ${x.db.words.length} · 예문 ${this.nSent(x.db)}</span>
         <span style="flex:1"></span><button type="button" class="btn sm ghost danger" data-eda="del">이 과 삭제</button></div>
       <div class="tbl-wrap" style="margin-top:10px"><table class="tbl compact ed-wt"><thead><tr><th class="num">#</th><th>단어</th><th>우리말 뜻</th><th>영영풀이</th><th>예문 (빈칸 정답)</th></tr></thead><tbody>
       ${x.db.words.map((w, i) => `<tr><td class="num">${i + 1}</td><td class="nowrap"><b class="ed-en">${esc(w.w)}</b></td><td>${esc(w.k)}</td><td class="ed-en">${esc(w.d)}</td>
@@ -261,7 +260,7 @@ const EngDef = {
 
     if (steps.includes(4)) {
       const src = pool.length >= 5 ? pool : all;
-      const cnt = N === 'all' ? Math.ceil(src.length / 5) * 2 : N;
+      const cnt = Math.min(N === 'all' ? Infinity : N, Math.ceil(src.length / 5) * 2);
       const items = [];
       let bag = [];
       for (let q = 0; q < cnt && src.length >= 5; q++) {
@@ -414,9 +413,11 @@ const EngDef = {
           <div class="ed-allb"><button type="button" class="btn sm" data-edp="steps-all">전체 선택</button><button type="button" class="btn sm ghost" data-edp="steps-none">전체 해제</button></div>
           <div data-edsteps>${this.stepsHtml()}</div>
           <p class="pr-hint">1단계가 가장 쉽고 5단계(쓰기)가 가장 어려워요. 고른 단계가 차례대로 이어서 나와요. 3단계와 5단계-B는 예문이 있는 단어만 나와요.</p></div>
-        <div class="pr-sec"><h2>문항 수</h2>
-          <div class="ed-chips" role="radiogroup" aria-label="문항 수">${this.CNTS.map(([v, nm]) => `<label class="ed-chip${this.cnt === v ? ' on' : ''}"><input type="radio" name="ed-cnt" value="${v}" ${this.cnt === v ? 'checked' : ''}>${nm}</label>`).join('')}</div>
-          <p class="pr-hint">단계마다 이만큼 내요 (단어가 모자라면 있는 만큼만). 4단계 ‘전체’는 단어 5개마다 2문항이에요.</p></div>
+        <div class="pr-sec"><h2>문항 수 (단계마다)</h2>
+          <div class="ed-cntrow"><label class="ed-chip${this.cnt === 'all' ? ' on' : ''}"><input type="radio" name="ed-cnt" value="all" ${this.cnt === 'all' ? 'checked' : ''}>전체</label>
+            <span class="ed-cntn"><input type="number" data-edcntn min="1" step="1" value="${this.cnt === 'all' ? '' : esc(this.cnt)}" aria-label="문항 수 직접 입력">문항</span></div>
+          <div class="ed-max" data-edmax></div>
+          <p class="pr-hint">직접 넣은 수만큼 단계마다 내요. 그 단계에 낼 단어가 모자라면 있는 만큼만 나와요. 4단계 최대는 단어 5개마다 2문항이에요.</p></div>
         <div class="pr-sec"><h2>5단계 쓰기</h2>
           <label class="chk pr-chk"><input type="checkbox" data-edwbank ${this.wbank ? 'checked' : ''}>보기 제공 (10문항마다 단어 10개)</label>
           <label class="chk pr-chk"><input type="checkbox" data-edhint ${this.hint ? 'checked' : ''}>예문 해석 힌트 (5단계-B)</label>
@@ -425,12 +426,12 @@ const EngDef = {
           <label class="pr-fld"><span>학원명</span><input type="text" data-ed-ac value="${esc(K.academy())}" placeholder="학원명을 입력하세요" maxlength="40" autocomplete="off"></label>
           <label class="pr-fld"><span>날짜 (선택)</span><div class="pr-inline"><input type="date" data-ed-date value="${esc(this.pr.date)}" aria-label="날짜"><button type="button" class="btn sm" data-edp="date-clear">지우기</button></div></label>
           <p class="pr-hint">비워 두면 날짜 칸이 빈 줄로 나와요. 이름·점수 칸은 늘 빈 줄로 나와요.</p></div>
-        <div class="pr-sec"><h2>출력</h2>
-          <button type="button" class="btn sm" data-edp="reseed">다시 뽑기</button>
-          <label class="chk pr-chk" style="margin-top:8px"><input type="checkbox" data-edkey ${this.withKey ? 'checked' : ''}>정답지 함께 인쇄</label>
+        <div class="pr-sec ed-out"><h2>출력</h2>
+          <label class="chk pr-chk"><input type="checkbox" data-edkey ${this.withKey ? 'checked' : ''}>정답지 함께 인쇄</label>
           <label class="chk pr-chk"><input type="checkbox" data-ed-duplex ${this.set.duplex ? 'checked' : ''}>양면 프린터 사용</label>
-          <p class="pr-hint">켜면 문제지가 홀수 쪽일 때 빈 면을 넣어 정답지가 늘 새 종이에서 시작해요.</p>
-          <div class="pr-print" style="margin-top:10px"><button type="button" class="btn primary" data-edp="print">인쇄 / PDF</button></div>
+          <p class="pr-hint">양면을 켜면 문제지가 홀수 쪽일 때 빈 면을 넣어 정답지가 늘 새 종이에서 시작해요.</p>
+          <div class="ed-prbtns"><button type="button" class="btn" data-edp="reseed" title="같은 조건으로 단어·문항·선지 순서를 다시 섞어요">🔀 새로 섞기</button><button type="button" class="btn primary" data-edp="print">인쇄 / PDF</button></div>
+          <p class="pr-hint">새로 섞기 = 범위·단계·문항 수는 그대로 두고, 고르는 단어와 문항·선지 순서를 다시 섞어 새 시험지를 만들어요 (반마다 다른 시험지가 필요할 때).</p>
           <div class="pr-note"><b>부수</b>는 인쇄창에서 정하세요. 인쇄창에서 배율은 <b>기본값(100%)</b>으로 두세요.</div></div>
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-edsum></p><div data-edpv></div></section>
@@ -455,13 +456,19 @@ const EngDef = {
           const t = e.target;
           if (t.matches('[data-ed-ac]')) { K.setAcademy(t.value); upd(); }
           else if (t.matches('[data-ed-date]')) { this.pr.date = isYmd(t.value) ? t.value : ''; upd(); }
+          else if (t.matches('[data-edcntn]')) {        // 문항 수 직접 입력 → 바로 그 수 (최대를 넘으면 최대로)
+            const mx = this.maxInfo().max, v = parseInt(t.value, 10);
+            if (v > 0) { const n = mx ? Math.min(v, mx) : v; if (n !== v) t.value = n; this.cnt = String(n); }
+            else this.cnt = 'all';
+            this.cntUi(b); upd();
+          }
         });
         b.addEventListener('change', (e) => {
           const t = e.target;
           if (t.matches('[data-edset]')) { if (t.checked) this.picks.add(t.dataset.edset); else this.picks.delete(t.dataset.edset); upd(); }
           else if (t.matches('[data-edbook]')) { L.filter(x => this.bookOf(x) === t.dataset.edbook).forEach(x => t.checked ? this.picks.add(x.id) : this.picks.delete(x.id)); re(); }
           else if (t.matches('[data-edstep]')) { const s = +t.dataset.edstep; if (t.checked) this.steps.add(s); else this.steps.delete(s); upd(); }
-          else if (t.matches('[name="ed-cnt"]')) { this.cnt = t.value; $$('.ed-chip', b).forEach(c => c.classList.toggle('on', c.querySelector('input').checked)); upd(); }
+          else if (t.matches('[name="ed-cnt"]')) { this.cnt = 'all'; $('[data-edcntn]', b).value = ''; this.cntUi(b); upd(); }
           else if (t.matches('[data-edwbank]')) { this.wbank = t.checked; upd(); }
           else if (t.matches('[data-edhint]')) { this.hint = t.checked; upd(); }
           else if (t.matches('[data-edkey]')) { this.withKey = t.checked; upd(); }
@@ -478,16 +485,38 @@ const EngDef = {
     return books.map(bk => {
       const xs = L.filter(x => this.bookOf(x) === bk), on = xs.filter(x => this.picks.has(x.id)).length;
       return `<div class="ed-book"><label class="chk ed-bookh"><input type="checkbox" data-edbook="${esc(bk)}" ${on === xs.length ? 'checked' : ''}><b>${esc(bk)}</b></label>
-        <div class="ed-chips">${xs.map(x => `<label class="ed-chip${this.picks.has(x.id) ? ' on' : ''}" title="${esc(x.db.set.title || '')} · 단어 ${x.db.words.length}"><input type="checkbox" data-edset="${esc(x.id)}" ${this.picks.has(x.id) ? 'checked' : ''}>${esc(this.lessonName(x.db.set).replace(/^Lesson /, 'L'))}<small>${x.db.words.length}</small></label>`).join('')}</div></div>`;
+        <div class="ed-chips">${xs.map(x => `<label class="ed-chip${this.picks.has(x.id) ? ' on' : ''}" title="단어 ${x.db.words.length}"><input type="checkbox" data-edset="${esc(x.id)}" ${this.picks.has(x.id) ? 'checked' : ''}>${esc(this.lessonName(x.db.set).replace(/^Lesson /, 'L'))}<small>${x.db.words.length}</small></label>`).join('')}</div></div>`;
     }).join('');
   },
   stepsHtml() {
     return `<div class="ed-steps">${this.STEPS.map(([v, nm, ds]) => `<label class="ed-chip ed-step${this.steps.has(v) ? ' on' : ''}"><input type="checkbox" data-edstep="${v}" ${this.steps.has(v) ? 'checked' : ''}><b>${nm}</b> ${ds}</label>`).join('')}</div>`;
   },
+  // 고른 과·단계로 단계마다 낼 수 있는 최대 문항 수 → { max, parts:[[단계 이름, 수]] }
+  maxInfo() {
+    const pool = this.wordsOf(this.list().filter(x => this.picks.has(x.id)).map(x => x.id));
+    const n = pool.length;
+    if (!n) return { max: 0, parts: [] };
+    const sent = pool.filter(x => x.s).length, sent1 = pool.filter(x => x.s && (x.a || []).length === 1).length;
+    const cap = { 1: [['1단계', n]], 2: [['2단계', n]], 3: [['3단계', sent1]], 4: [['4단계', Math.ceil((n >= 5 ? n : 5) / 5) * 2]], 5: [['5단계-A', n], ['5단계-B', sent]] };
+    const st = this.steps.size ? [1, 2, 3, 4, 5].filter(s => this.steps.has(s)) : [1];
+    const parts = [].concat(...st.map(s => cap[s])).filter(p => p[1] > 0);
+    return { max: Math.max(0, ...parts.map(p => p[1])), parts: this.steps.size ? parts : [] };
+  },
+  // 문항 수 칸: 전체 칩 켜짐 · 최대 표시 · 넘는 수는 최대로
+  cntUi(b) {
+    const inp = $('[data-edcntn]', b), mx = $('[data-edmax]', b), chip = $('[name="ed-cnt"]', b);
+    if (!inp) return;
+    const { max, parts } = this.maxInfo();
+    if (max) inp.max = max; else inp.removeAttribute('max');
+    if (this.cnt !== 'all' && max && +this.cnt > max) { this.cnt = String(max); inp.value = max; }
+    chip.checked = this.cnt === 'all'; chip.closest('.ed-chip').classList.toggle('on', chip.checked);
+    mx.innerHTML = max ? `최대 <b>${max}</b>문항까지 넣을 수 있어요${parts.length > 1 ? ` <span class="soft">(${parts.map(p => `${esc(p[0])} ${p[1]}`).join(' · ')})</span>` : ''}` : '<span class="soft">과를 고르면 최대 문항 수가 나와요.</span>';
+  },
   async prevBuild(b, md) {
     const tok = ++this._tok;
     $$('[data-edset],[data-edstep]', b).forEach(i => { const c = i.closest('.ed-chip'); if (c) c.classList.toggle('on', i.checked); });
     const pv = $('[data-edpv]', b), sm = $('[data-edsum]', b);
+    this.cntUi(b);
     if (!this.picks.size) { pv.innerHTML = '<div class="wx-pv-empty">왼쪽 범위에서 과를 고르세요.</div>'; sm.textContent = ''; return; }
     if (!this.steps.size) { pv.innerHTML = '<div class="wx-pv-empty">왼쪽에서 단계를 하나 이상 고르세요.</div>'; sm.textContent = ''; return; }
     const B = this.build();
@@ -570,6 +599,13 @@ const EngDef = {
 .ed-steps { display: flex; flex-direction: column; gap: 5px; }
 .ed-step { border-radius: 8px; justify-content: flex-start; font-weight: 400; }
 .ed-step.on { font-weight: 400; }
+.ed-cntrow { display: flex; align-items: center; gap: 8px; }
+.ed-cntn { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--ink-soft); }
+.ed-cntn input { width: 76px; text-align: center; }
+.ed-max { margin-top: 6px; font-size: 13px; }
+.ed-out .pr-chk { display: flex; margin: 0 0 6px; }
+.ed-prbtns { display: flex; gap: 8px; margin-top: 10px; }
+.ed-prbtns .btn { flex: 1; padding: 9px 12px; }
 `;
   document.head.appendChild(st);
 })();

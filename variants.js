@@ -71,7 +71,7 @@ const Variants = {
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(ok, fall); else fall();
   },
   guide() {
-    let cur = this.GUIDE.some(g => g.k === this.tab) ? this.tab : 'mx';
+    let cur = 'mx';                     // 늘 변형문제 칩부터 (2026-12-13)
     const tabs = () => `<div class="xg-tabs">${this.GUIDE.map(g => `<button type="button" class="xg-tab${g.k === cur ? ' on' : ''}" data-xgtab="${g.k}">${esc(g.label)}</button>`).join('')}</div>`;
     const list = () => this.GUIDE.find(g => g.k === cur).items.map((it, i) => `<div class="xg-item">
         <div class="xg-t">${esc(it.t)}</div>
