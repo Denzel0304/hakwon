@@ -25,7 +25,7 @@ const Sync = {
   LS_DEL: 'mg77_fsync_del',           // 아직 서버에 보내지 못한 지움 { key: 지운 시각 }
   MAX_FILE: 30 * 1024 * 1024,         // 원문·판단 zip 한 개 최대 크기
   KIND_LABEL: { '#insert': '변형문제 · 삽입', '#order': '변형문제 · 순서', '#note': '제목+동반의어', '#lesson4': '수업용 자료',
-                '#vocab': '단어 시험', '#grammar': '중등 문법 · 문장 은행', '#gnote': '중등 문법 · 개념정리' },
+                '#vocab': '단어 시험', '#grammar': '중등 문법 · 문장 은행', '#gnote': '중등 문법 · 개념정리', '#engdef': '중등 영영풀이' },
   // 탑재 칸의 9가지 (모의고사·교과서 같음)
   SLOTS: [['grammar', '어법'], ['vocab', '어휘'], ['gbox+vbox', '어법·어휘 선택'], ['blank+summary', '빈칸·요약'], ['irrelevant', '무관'],
           ['gist+topic+title+claim+implication+mismatch+match', '요지·주제·제목·주장·함축·일치·불일치'], ['variant', '변형 지문'],
@@ -66,6 +66,10 @@ const Sync = {
     if (k === '#grammar' || k === '#gnote') {
       const g = ((k === '#grammar' ? r.bank : r.note) || {}).grammar || {};
       return `${this.KIND_LABEL[k]} — ${g.grade ? g.grade + ' · ' : ''}${g.name || r.gk || ''}`;
+    }
+    if (k === '#engdef') {
+      const s = (r.db || {}).set || {};
+      return `${this.KIND_LABEL[k]} — ${[s.grade, s.book].filter(Boolean).join(' ')}${s.lesson != null ? ' · ' + (/^\d+(\.\d+)?$/.test(String(s.lesson)) ? 'Lesson ' + s.lesson : s.lesson) : ''}`;
     }
     return `${this.KIND_LABEL[k] || '변형문제 · ' + Banks.kindName(k)} — ${this.whereName(r.matId)}`;
   },
