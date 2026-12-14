@@ -3,8 +3,8 @@
    - 자리: 메인 화면 오른쪽 빈 공간, 세로 높이의 위쪽 약 1/3
      · 화면 내용(본문 폭 1080px · 넓은 표 포함)의 오른쪽 끝부터 #main 오른쪽 끝까지 남는 폭을 1초마다 재서 크기를 맞춤
      · 남는 폭이 MIN_W 미만이면 숨김 (큰 달력·시간표처럼 전체 폭을 쓰는 화면, 좁은 창 등)
-   - 테마 5가지: 기본 · 미니멀 · 역 시계 · 클래식(로마 숫자) · 플립(마지막) — 시계를 클릭하면 다음 테마
-     · 초침: 기본·미니멀은 부드럽게 계속 / 역 시계·클래식은 1초마다 똑딱
+   - 테마 4가지: 기본 · 미니멀 · 역 시계 · 플립(마지막) — 시계를 클릭하면 다음 테마
+     · 초침: 기본·미니멀은 부드럽게 계속 / 역 시계는 1초마다 똑딱
      · 고른 테마는 이 PC localStorage mg77wc_theme 에 기억 (mg77_ 접두사가 아니라 로그아웃해도 남음)
    - 색은 앱 테마(설정 > 테마)의 색 변수를 따라감
    - 숨겨져 있거나 다른 탭에 가 있으면 그리기를 멈춤
@@ -13,10 +13,10 @@
 const WallClock = (function () {
   'use strict';
   const LS = 'mg77wc_theme';
-  const THEMES = ['analog', 'minimal', 'station', 'classic', 'flip'];
-  const NAMES = { analog: '기본', minimal: '미니멀', station: '역 시계', classic: '클래식', flip: '플립' };
-  const HANDS = ['analog', 'minimal', 'station', 'classic'];      // 바늘 시계
-  const TICK = { station: 1, classic: 1 };                         // 1초마다 똑딱 움직이는 초침
+  const THEMES = ['analog', 'minimal', 'station', 'flip'];
+  const NAMES = { analog: '기본', minimal: '미니멀', station: '역 시계', flip: '플립' };
+  const HANDS = ['analog', 'minimal', 'station'];      // 바늘 시계
+  const TICK = { station: 1 };                         // 1초마다 똑딱 움직이는 초침
   const MIN_W = 170;          // 이보다 좁으면 숨김
   const GAP = 24;             // 본문·화면 끝과의 여백
   const WD = ['일', '월', '화', '수', '목', '금', '토'];
@@ -129,8 +129,7 @@ const WallClock = (function () {
     tick(true);
   }
 
-  /* 바늘 시계 (기본 · 미니멀 · 역 시계 · 클래식) — viewBox 200, 바늘은 12시 방향으로 그린 뒤 돌림 */
-  const ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+  /* 바늘 시계 (기본 · 미니멀 · 역 시계) — viewBox 200, 바늘은 12시 방향으로 그린 뒤 돌림 */
   function drawHands(fb, kind) {
     const s = Math.floor(Math.min(fb.w, fb.h));
     const g = svg('svg', { viewBox: '0 0 200 200', width: s, height: s }, faceEl);
@@ -163,33 +162,6 @@ const WallClock = (function () {
       svg('circle', { cx: 100, cy: 37, r: 8, class: 'st-sd' }, parts.s);
       g.append(parts.h, parts.m, parts.s);
       svg('circle', { cx: 100, cy: 100, r: 2.6, class: 'st-sd' }, g);
-    } else if (kind === 'classic') {
-      svg('circle', { cx: 100, cy: 100, r: 97, class: 'cl-rim' }, g);
-      svg('circle', { cx: 100, cy: 100, r: 91, class: 'cl-bg' }, g);
-      svg('circle', { cx: 100, cy: 100, r: 87, class: 'cl-ln' }, g);
-      svg('circle', { cx: 100, cy: 100, r: 81, class: 'cl-ln' }, g);
-      ticks(60, 87, 81, 'cl-tk');
-      ticks(12, 87, 78, 'cl-tk big');
-      ROMAN.forEach((t, i) => {
-        const [x, y] = at(66, i, 12);
-        const n = svg('text', { x, y, class: 'cl-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-        n.textContent = t;
-      });
-      svg('circle', { cx: 100, cy: 100, r: 24, class: 'cl-ln thin' }, g);
-      // 시침: 줄기 + 고리 + 마름모 끝
-      svg('line', { x1: 100, y1: 110, x2: 100, y2: 62, class: 'cl-shaft' }, parts.h);
-      svg('circle', { cx: 100, cy: 72, r: 5, class: 'cl-ring' }, parts.h);
-      svg('polygon', { points: '100,44 106.5,56 100,64 93.5,56', class: 'cl-hd' }, parts.h);
-      // 분침
-      svg('line', { x1: 100, y1: 112, x2: 100, y2: 36, class: 'cl-shaft m' }, parts.m);
-      svg('circle', { cx: 100, cy: 56, r: 3.6, class: 'cl-ring m' }, parts.m);
-      svg('polygon', { points: '100,20 104.5,29 100,36 95.5,29', class: 'cl-hd' }, parts.m);
-      // 초침: 가는 바늘 + 꼬리 원
-      svg('line', { x1: 100, y1: 122, x2: 100, y2: 22, class: 'cl-s' }, parts.s);
-      svg('circle', { cx: 100, cy: 116, r: 3.2, class: 'cl-sd' }, parts.s);
-      g.append(parts.h, parts.m, parts.s);
-      svg('circle', { cx: 100, cy: 100, r: 5, class: 'cl-cap' }, g);
-      svg('circle', { cx: 100, cy: 100, r: 2, class: 'cl-cap2' }, g);
     } else {
       // 기본
       svg('circle', { cx: 100, cy: 100, r: 96, class: 'an-rim' }, g);

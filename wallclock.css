@@ -1,5 +1,5 @@
 /* =========================================================
-   wallclock.css — 벽시계 (wallclock.js) · 모든 class 는 wc-/an-/mn-/st-/cl-/fl-/fc 로 시작
+   wallclock.css — 벽시계 (wallclock.js) · 모든 class 는 wc-/an-/mn-/st-/fl-/fc 로 시작
    색은 앱 테마 색 변수를 따라감
    ========================================================= */
 #wclock {
@@ -43,24 +43,6 @@
 #wclock .st-hd { fill: #1A1A1A; }
 #wclock .st-s { stroke: #D2232A; stroke-width: 2; }
 #wclock .st-sd { fill: #D2232A; }
-
-/* 클래식 (로마 숫자) */
-#wclock .cl-rim { fill: #8B6B3E; filter: drop-shadow(0 2px 5px rgba(60, 40, 10, .25)); }
-#wclock .cl-bg { fill: #F7EFDD; stroke: #C9A25E; stroke-width: 1.5; }
-#wclock .cl-ln { fill: none; stroke: #6B5230; stroke-width: .8; }
-#wclock .cl-ln.thin { stroke-width: .5; stroke-dasharray: 1.5 2; }
-#wclock .cl-tk { stroke: #4A3720; stroke-width: .8; }
-#wclock .cl-tk.big { stroke-width: 2.2; }
-#wclock .cl-num { fill: #2E2215; font-family: Georgia, 'Times New Roman', 'Batang', serif; font-size: 14px; font-weight: 700; letter-spacing: -.5px; }
-#wclock .cl-shaft { stroke: #2B1E10; stroke-width: 3.2; stroke-linecap: round; }
-#wclock .cl-shaft.m { stroke-width: 2.2; }
-#wclock .cl-ring { fill: none; stroke: #2B1E10; stroke-width: 2; }
-#wclock .cl-ring.m { stroke-width: 1.6; }
-#wclock .cl-hd { fill: #2B1E10; }
-#wclock .cl-s { stroke: #8B2E1F; stroke-width: .9; stroke-linecap: round; }
-#wclock .cl-sd { fill: none; stroke: #8B2E1F; stroke-width: 1.2; }
-#wclock .cl-cap { fill: #2B1E10; }
-#wclock .cl-cap2 { fill: #C9A25E; }
 
 /* 플립 */
 #wclock .fl-row { --fh: 80px; display: flex; align-items: flex-end; gap: calc(var(--fh) * .08); }
