@@ -211,6 +211,44 @@ const Banks = {
     return out;
   },
   dataMats() { return this.groups().map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length); },
+  /* ---------- 교재를 고르기 전 목록: 접고 펼치기 (변형문제 · 제목+동반의어 탭이 같이 씀) ----------
+     모의고사 / 교과서 → 교과서 이름 → 과. 펼친 칸은 메모리에만 (탭을 옮겨도 그대로, 새로고침하면 모두 접힘) */
+  ovOpen: { bk: new Set(), nt: new Set() },
+  ovKeys: { bk: [], nt: [] },
+  // list: [{ m, ... }] · ncol: 표 칸 수 · rowFn(x, cls) → 과·회차 한 줄 · sumFn(xs) → 합계 글자
+  ovBody(tab, list, ncol, rowFn, sumFn) {
+    const open = this.ovOpen[tab], keys = ['mock', 'text'];
+    const fmt = (n) => Number(n).toLocaleString('ko-KR');
+    const head = (k, lv, label, sum) => `<tr class="ov-g lv${lv}${open.has(k) ? ' on' : ''}" data-ovk="${esc(k)}"><td colspan="${ncol}"><span class="ov-ar">▶</span><b>${esc(label)}</b><span class="ov-sum">${esc(sum)}</span></td></tr>`;
+    const mocks = list.filter(x => !x.m.isText), books = [];
+    list.filter(x => x.m.isText).forEach(x => { let b = books.find(y => y.id === x.m.matId); if (!b) books.push(b = { id: x.m.matId, name: x.m.mat.name, xs: [] }); b.xs.push(x); });
+    let h = '';
+    if (mocks.length) {
+      h += head('mock', 0, MAT_TYPE.mock, `${fmt(mocks.length)}회차 · ${sumFn(mocks, fmt)}`);
+      if (open.has('mock')) h += mocks.map(x => rowFn(x, 'ov-c lv1')).join('');
+    }
+    if (books.length) {
+      const all = [].concat(...books.map(b => b.xs));
+      h += head('text', 0, MAT_TYPE.text, `${fmt(books.length)}권 · ${fmt(all.length)}과 · ${sumFn(all, fmt)}`);
+      books.forEach(b => {
+        const k = 't:' + b.id; keys.push(k);
+        if (!open.has('text')) return;
+        h += head(k, 1, b.name, `${fmt(b.xs.length)}과 · ${sumFn(b.xs, fmt)}`);
+        if (open.has(k)) h += b.xs.map(x => rowFn(x, 'ov-c lv2')).join('');
+      });
+    }
+    this.ovKeys[tab] = keys;
+    return h;
+  },
+  ovBar() { return '<div class="ov-bar"><button type="button" class="btn sm ghost" data-ovall="1">모두 펼치기</button><button type="button" class="btn sm ghost" data-ovall="0">모두 접기</button></div>'; },
+  // 접기·펼치기 누름 → 처리했으면 true
+  ovClick(tab, e) {
+    const g = e.target.closest('tr[data-ovk]');
+    if (g) { const o = this.ovOpen[tab], k = g.dataset.ovk; o.has(k) ? o.delete(k) : o.add(k); App.render(); return true; }
+    const a = e.target.closest('[data-ovall]');
+    if (a) { const o = this.ovOpen[tab]; o.clear(); if (a.dataset.ovall === '1') this.ovKeys[tab].forEach(k => o.add(k)); App.render(); return true; }
+    return false;
+  },
   /* ---------- 학교 시험 범위 (시험+교재 › 진행중인 시험, 고등만) ---------- */
   // 변형문제 탭·모의 시험: 범위에 모의고사나 교과서가 있는 시험 (examList 는 제목+동반의어 탭이 그대로 씀 — 모의고사만)
   examListBk() {
@@ -289,11 +327,13 @@ const Banks = {
     if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사·교과서 교재가 없습니다.</div></div>';
     const list = mats.map(m => ({ m, its: this.allItems(m) })).filter(x => x.its.length);
     if (!list.length) return '<div class="panel"><div class="empty">올린 변형문제가 없습니다. 위에서 모의고사 회차나 교과서 과를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
-    return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>종류</th><th>이름</th><th>유형</th><th class="num">문항</th></tr></thead><tbody>${list.map(({ m, its }) => {
+    const row = ({ m, its }, cls) => {
       const ts = [...new Set(its.map(x => x.type))].sort((a, b) => this.tIdx(a) - this.tIdx(b)).map(t => this.tName(t));
-      return `<tr class="click" data-bkgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(this.gName(m))}</b></td>
+      return `<tr class="click ${cls}" data-bkgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(this.gName(m))}</b></td>
         <td class="small">${esc(ts.join(' · '))}</td><td class="num">${its.length}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    };
+    const sum = (xs, fmt) => fmt(xs.reduce((n, x) => n + x.its.length, 0)) + '문항';
+    return `${this.ovBar()}<div class="tbl-wrap"><table class="tbl compact ov-tbl"><thead><tr><th>종류</th><th>이름</th><th>유형</th><th class="num">문항</th></tr></thead><tbody>${this.ovBody('bk', list, 4, row, sum)}</tbody></table></div>`;
   },
 
   matHtml(m) {
@@ -345,6 +385,7 @@ const Banks = {
 
   onClick(e, main) {
     if (Variants.commonClick(e, main)) return;
+    if (this.ovClick('bk', e)) return;   // 목록 접기·펼치기
     const go = e.target.closest('tr[data-bkgo]');
     if (go) { this.matId = go.dataset.bkgo; this.openNum = ''; App.render(true); return; }
     const op = e.target.closest('[data-bkopen]');

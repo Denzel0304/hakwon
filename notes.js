@@ -109,11 +109,13 @@ const Notes = {
     if (!mats.length) return '<div class="panel"><div class="empty">등록된 모의고사·교과서 교재가 없습니다.</div></div>';
     const list = this.dataMats();
     if (!list.length) return '<div class="panel"><div class="empty">올린 제목+동반의어 파일이 없습니다. 위에서 모의고사 회차나 교과서 과를 고른 뒤 “파일 올리기”로 Claude가 만든 파일(.json)을 올리세요.</div></div>';
-    return `<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>종류</th><th>이름</th><th class="num">지문</th><th class="num">밑줄 어구</th><th class="num">단어</th><th class="num">동의어</th><th class="num">반의어</th><th>올린 날</th></tr></thead><tbody>${list.map(({ m, ps }) => {
+    const row = ({ m, ps }, cls) => {
       const s = this.stat(ps);
-      return `<tr class="click" data-ntgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(Banks.gName(m))}</b></td>
+      return `<tr class="click ${cls}" data-ntgo="${m.id}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(Banks.gName(m))}</b></td>
         <td class="num">${ps.length}</td><td class="num">${s.u}</td><td class="num">${s.w}</td><td class="num">${s.s}</td><td class="num">${s.a}</td><td class="nowrap">${esc(String(this.rec(m.id).at || '').slice(0, 10))}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    };
+    const sum = (xs, fmt) => fmt(xs.reduce((n, x) => n + x.ps.length, 0)) + '지문';
+    return `${Banks.ovBar()}<div class="tbl-wrap"><table class="tbl compact ov-tbl"><thead><tr><th>종류</th><th>이름</th><th class="num">지문</th><th class="num">밑줄 어구</th><th class="num">단어</th><th class="num">동의어</th><th class="num">반의어</th><th>올린 날</th></tr></thead><tbody>${Banks.ovBody('nt', list, 8, row, sum)}</tbody></table></div>`;
   },
 
   matHtml(m) {
@@ -157,6 +159,7 @@ const Notes = {
 
   onClick(e, main) {
     if (Variants.commonClick(e, main)) return;
+    if (Banks.ovClick('nt', e)) return;   // 목록 접기·펼치기
     const go = e.target.closest('tr[data-ntgo]');
     if (go) { this.matId = go.dataset.ntgo; this.openNum = ''; App.render(true); return; }
     const op = e.target.closest('[data-ntopen]');
