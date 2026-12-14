@@ -659,19 +659,28 @@ const DayPage = {
       const eg = evGrades(ex), cg = evGrades(ch);
       return cg.length > 0 && cg.every(g => eg.includes(g));
     };
-    const kids = {}, used = new Set();
-    exams.forEach(ex => {
-      const s = ex.date, e = evEnd(ex), ps = addDaysStr(s, -7);
-      kids[ex.id] = all.filter(ch => !used.has(ch.id) && ch.date > date && under(ch, ex)
-        && ((evType(ch) === 'weekend' && ch.date >= s && ch.date <= e) || (evType(ch) === 'pre' && ch.date >= ps && ch.date <= e))).sort(byDate);
-      kids[ex.id].forEach(ch => used.add(ch.id));
-    });
-    return { end14, ongoing, rows: ups.filter(ev => !used.has(ev.id)).sort(byDate), kids };
+    // inToday: 보고 있는 날짜의 일정도 합침 (타임라인용 — 다음 날이 되기 전까지 보이게)
+    const pickKids = (inToday) => {
+      const kids = {}, used = new Set();
+      exams.forEach(ex => {
+        const s = ex.date, e = evEnd(ex), ps = addDaysStr(s, -7);
+        kids[ex.id] = all.filter(ch => !used.has(ch.id) && (inToday ? ch.date >= date : ch.date > date) && under(ch, ex)
+          && ((evType(ch) === 'weekend' && ch.date >= s && ch.date <= e) || (evType(ch) === 'pre' && ch.date >= ps && ch.date <= e))).sort(byDate);
+        kids[ex.id].forEach(ch => used.add(ch.id));
+      });
+      return { kids, used };
+    };
+    const { kids, used } = pickKids(false);
+    // 타임라인: 보고 있는 날짜에 걸친 시험 외 일정(하루 일정 · 오늘까지 이어지는 기간 일정)도 넣음
+    const tl = pickKids(true);
+    const nowEvs = all.filter(ev => evType(ev) !== 'exam' && ev.date <= date && evEnd(ev) >= date);
+    const tlRows = nowEvs.concat(ups).filter(ev => !tl.used.has(ev.id)).sort(byDate);
+    return { end14, ongoing, rows: ups.filter(ev => !used.has(ev.id)).sort(byDate), kids, tlRows, tlKids: tl.kids };
   },
   upHtml(date, isToday, ongoing) {
     const d = this.upData(date, ongoing);
     d.plans = typeof YearPlan !== 'undefined' ? YearPlan.upcoming(date, d.end14) : [];   // 연간 플랜: 목록 보기에만 (타임라인에는 넣지 않음)
-    if (!d.ongoing.length && !d.rows.length && !d.plans.length) return '';
+    if (!d.ongoing.length && !d.rows.length && !d.plans.length && !d.tlRows.length) return '';   // 오늘 일정만 있어도 타임라인에 보이게
     const v = this.upView;
     return `<div class="panel up-card${v === 'tl' ? ' v-tl' : ''}" style="--o:1"><h2>다가오는 일정 <span class="sub">2주</span>
       <span class="up-tg" role="group" aria-label="보기 방식"><button type="button" data-upv="list" class="${v === 'list' ? 'on' : ''}">목록</button><button type="button" data-upv="tl" class="${v === 'tl' ? 'on' : ''}">타임라인</button></span></h2>
@@ -730,6 +739,7 @@ const DayPage = {
       h += it.ev ? row(it.ev, false) : ypRow(it.o);
     });
     if (cur !== -1) h += '</div>';
+    if (!h) h = '<div class="up-empty">2주 안에 다가오는 일정이 없습니다.</div>';   // 오늘 일정만 있을 때 (그 일정은 아래 '일정' 카드에 있음)
     return h;
   },
   upTlHtml(date, d) {
@@ -749,11 +759,11 @@ const DayPage = {
       if (evType(ev) === 'exam' || isRange(ev)) ln.bars.push({ ev, a, b, cut: [idxOf(ev.date) < 0, idxOf(evEnd(ev)) > N - 1] });
       else ln.dots.push({ ev, i: a });
     };
-    d.ongoing.concat(d.rows).forEach(ev => {
+    d.ongoing.concat(d.tlRows).forEach(ev => {
       if (evType(ev) === 'holiday') return;
       const ln = lineOf(ev);
       put(ev, ln);
-      (d.kids[ev.id] || []).forEach(ch => put(ch, ln));
+      (d.tlKids[ev.id] || []).forEach(ch => put(ch, ln));
     });
     const hol = cols.map(c => Holidays.name(c) || '');
     const mon = (c) => dowOf(c) === 1;
