@@ -1,5 +1,5 @@
 /* =========================================================
-   wallclock.css — 벽시계 (wallclock.js) · 모든 class 는 wc-/an-/dg-/fl-/fc/rg- 로 시작
+   wallclock.css — 벽시계 (wallclock.js) · 모든 class 는 wc-/an-/mn-/st-/cl-/fl-/fc 로 시작
    색은 앱 테마 색 변수를 따라감
    ========================================================= */
 #wclock {
@@ -15,7 +15,7 @@
 #wclock .wc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
 #wclock .wc-dots i.on { background: var(--accent); }
 
-/* 아날로그 */
+/* 기본 */
 #wclock .an-rim { fill: var(--frame-soft); stroke: var(--frame); stroke-width: 3; }
 #wclock .an-bg { fill: var(--surface); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .08)); }
 #wclock .an-tk { stroke: var(--ink-mute); stroke-width: 1; stroke-linecap: round; }
@@ -27,10 +27,40 @@
 #wclock .an-cap { fill: var(--danger); }
 #wclock .an-cap2 { fill: var(--surface); }
 
-/* 디지털 (7세그먼트) */
-#wclock .dg-panel { padding: 4px; border-radius: 14px; background: #10171E; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .06), 0 4px 14px rgba(0, 0, 0, .18); }
-#wclock .wc-digital .sg { fill: rgba(255, 255, 255, .05); transition: fill .08s; }
-#wclock .wc-digital .sg.on { fill: var(--sky); filter: drop-shadow(0 0 3px var(--sky)); }
+/* 미니멀 (숫자 없이 점 눈금) */
+#wclock .mn-bg { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .06)); }
+#wclock .mn-dot { fill: var(--ink-soft); }
+#wclock .mn-h { stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+#wclock .mn-m { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+#wclock .mn-s { stroke: var(--accent); stroke-width: 1.2; stroke-linecap: round; }
+#wclock .mn-cap { fill: var(--accent); }
+#wclock .mn-cap2 { fill: var(--surface); }
+
+/* 역 시계 (철도 시계) */
+#wclock .st-rim { fill: #FFFFFF; stroke: #1A1A1A; stroke-width: 6; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .15)); }
+#wclock .st-tk { stroke: #1A1A1A; stroke-width: 2.4; }
+#wclock .st-tk.big { stroke-width: 6.5; }
+#wclock .st-hd { fill: #1A1A1A; }
+#wclock .st-s { stroke: #D2232A; stroke-width: 2; }
+#wclock .st-sd { fill: #D2232A; }
+
+/* 클래식 (로마 숫자) */
+#wclock .cl-rim { fill: #8B6B3E; filter: drop-shadow(0 2px 5px rgba(60, 40, 10, .25)); }
+#wclock .cl-bg { fill: #F7EFDD; stroke: #C9A25E; stroke-width: 1.5; }
+#wclock .cl-ln { fill: none; stroke: #6B5230; stroke-width: .8; }
+#wclock .cl-ln.thin { stroke-width: .5; stroke-dasharray: 1.5 2; }
+#wclock .cl-tk { stroke: #4A3720; stroke-width: .8; }
+#wclock .cl-tk.big { stroke-width: 2.2; }
+#wclock .cl-num { fill: #2E2215; font-family: Georgia, 'Times New Roman', 'Batang', serif; font-size: 14px; font-weight: 700; letter-spacing: -.5px; }
+#wclock .cl-shaft { stroke: #2B1E10; stroke-width: 3.2; stroke-linecap: round; }
+#wclock .cl-shaft.m { stroke-width: 2.2; }
+#wclock .cl-ring { fill: none; stroke: #2B1E10; stroke-width: 2; }
+#wclock .cl-ring.m { stroke-width: 1.6; }
+#wclock .cl-hd { fill: #2B1E10; }
+#wclock .cl-s { stroke: #8B2E1F; stroke-width: .9; stroke-linecap: round; }
+#wclock .cl-sd { fill: none; stroke: #8B2E1F; stroke-width: 1.2; }
+#wclock .cl-cap { fill: #2B1E10; }
+#wclock .cl-cap2 { fill: #C9A25E; }
 
 /* 플립 */
 #wclock .fl-row { --fh: 80px; display: flex; align-items: flex-end; gap: calc(var(--fh) * .08); }
@@ -54,12 +84,3 @@
 #wclock .fc:not(.go) .fc-fu, #wclock .fc:not(.go) .fc-fd { visibility: hidden; }
 #wclock .fl-col { display: flex; flex-direction: column; justify-content: center; gap: calc(var(--fh) * .22); height: var(--fh); }
 #wclock .fl-col i { width: calc(var(--fh) * .09); height: calc(var(--fh) * .09); border-radius: 50%; background: var(--ink-soft); }
-
-/* 원형 링 */
-#wclock .rg-track { fill: none; stroke: var(--line); }
-#wclock .rg { fill: none; stroke-linecap: round; }
-#wclock .rg.rs { stroke: var(--danger); }
-#wclock .rg.rm { stroke: var(--accent); }
-#wclock .rg.rh { stroke: var(--ok); }
-#wclock .rg-t { fill: var(--ink); font-family: var(--font); font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
-#wclock .rg-s { fill: var(--ink-mute); font-family: var(--font); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }

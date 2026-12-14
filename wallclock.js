@@ -3,7 +3,8 @@
    - 자리: 메인 화면 오른쪽 빈 공간, 세로 높이의 위쪽 약 1/3
      · 화면 내용(본문 폭 1080px · 넓은 표 포함)의 오른쪽 끝부터 #main 오른쪽 끝까지 남는 폭을 1초마다 재서 크기를 맞춤
      · 남는 폭이 MIN_W 미만이면 숨김 (큰 달력·시간표처럼 전체 폭을 쓰는 화면, 좁은 창 등)
-   - 테마 4가지: 아날로그 · 디지털(7세그먼트) · 플립 · 원형 링 — 시계를 클릭하면 다음 테마
+   - 테마 5가지: 기본 · 미니멀 · 역 시계 · 클래식(로마 숫자) · 플립(마지막) — 시계를 클릭하면 다음 테마
+     · 초침: 기본·미니멀은 부드럽게 계속 / 역 시계·클래식은 1초마다 똑딱
      · 고른 테마는 이 PC localStorage mg77wc_theme 에 기억 (mg77_ 접두사가 아니라 로그아웃해도 남음)
    - 색은 앱 테마(설정 > 테마)의 색 변수를 따라감
    - 숨겨져 있거나 다른 탭에 가 있으면 그리기를 멈춤
@@ -12,8 +13,10 @@
 const WallClock = (function () {
   'use strict';
   const LS = 'mg77wc_theme';
-  const THEMES = ['analog', 'digital', 'flip', 'ring'];
-  const NAMES = { analog: '아날로그', digital: '디지털', flip: '플립', ring: '원형 링' };
+  const THEMES = ['analog', 'minimal', 'station', 'classic', 'flip'];
+  const NAMES = { analog: '기본', minimal: '미니멀', station: '역 시계', classic: '클래식', flip: '플립' };
+  const HANDS = ['analog', 'minimal', 'station', 'classic'];      // 바늘 시계
+  const TICK = { station: 1, classic: 1 };                         // 1초마다 똑딱 움직이는 초침
   const MIN_W = 170;          // 이보다 좁으면 숨김
   const GAP = 24;             // 본문·화면 끝과의 여백
   const WD = ['일', '월', '화', '수', '목', '금', '토'];
@@ -119,71 +122,92 @@ const WallClock = (function () {
     dotsEl.innerHTML = THEMES.map(t => `<i class="${t === theme ? 'on' : ''}" title="${NAMES[t]}"></i>`).join('');
     const fb = faceBox();
     try {
-      if (theme === 'analog') drawAnalog(fb);
-      else if (theme === 'digital') drawDigital(fb);
-      else if (theme === 'flip') drawFlip(fb);
-      else drawRing(fb);
+      if (theme === 'flip') drawFlip(fb);
+      else drawHands(fb, theme);
     } catch (e) { console.warn('[mg77] 벽시계 그리기 실패', e); }
     lastSec = -1;
     tick(true);
   }
 
-  /* 아날로그 */
-  function drawAnalog(fb) {
+  /* 바늘 시계 (기본 · 미니멀 · 역 시계 · 클래식) — viewBox 200, 바늘은 12시 방향으로 그린 뒤 돌림 */
+  const ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+  function drawHands(fb, kind) {
     const s = Math.floor(Math.min(fb.w, fb.h));
     const g = svg('svg', { viewBox: '0 0 200 200', width: s, height: s }, faceEl);
-    svg('circle', { cx: 100, cy: 100, r: 96, class: 'an-rim' }, g);
-    svg('circle', { cx: 100, cy: 100, r: 90, class: 'an-bg' }, g);
-    for (let i = 0; i < 60; i++) {
-      const big = i % 5 === 0, a = i * 6 * Math.PI / 180;
-      const r1 = 86, r2 = big ? 76 : 81;
-      svg('line', { x1: 100 + r1 * Math.sin(a), y1: 100 - r1 * Math.cos(a), x2: 100 + r2 * Math.sin(a), y2: 100 - r2 * Math.cos(a), class: big ? 'an-tk big' : 'an-tk' }, g);
-    }
-    for (let n = 1; n <= 12; n++) {
-      const a = n * 30 * Math.PI / 180, r = 64;
-      const t = svg('text', { x: 100 + r * Math.sin(a), y: 100 - r * Math.cos(a), class: 'an-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-      t.textContent = n;
-    }
-    parts.h = svg('line', { x1: 100, y1: 112, x2: 100, y2: 52, class: 'an-h' }, g);
-    parts.m = svg('line', { x1: 100, y1: 114, x2: 100, y2: 30, class: 'an-m' }, g);
-    parts.s = svg('g', {}, g);
-    svg('line', { x1: 100, y1: 122, x2: 100, y2: 24, class: 'an-s' }, parts.s);
-    svg('circle', { cx: 100, cy: 100, r: 5, class: 'an-cap' }, g);
-    svg('circle', { cx: 100, cy: 100, r: 2, class: 'an-cap2' }, g);
-  }
+    const at = (r, i, n) => { const a = i * (360 / n) * Math.PI / 180; return [100 + r * Math.sin(a), 100 - r * Math.cos(a)]; };
+    const ticks = (n, r1, r2, cls, skip) => {
+      for (let i = 0; i < n; i++) {
+        if (skip && skip(i)) continue;
+        const [x1, y1] = at(r1, i, n), [x2, y2] = at(r2, i, n);
+        svg('line', { x1, y1, x2, y2, class: cls }, g);
+      }
+    };
+    parts.h = svg('g', {}); parts.m = svg('g', {}); parts.s = svg('g', {});
 
-  /* 디지털 (7세그먼트) */
-  const SEG_MASK = ['1111110', '0110000', '1101101', '1111001', '0110011', '1011011', '1011111', '1110000', '1111111', '1111011'];
-  function segDigit(parent, x, y, k) {
-    const w = 56, h = 100, t = 10, g = 1.6;
-    const H = (cy) => `${g},${cy} ${g + t / 2},${cy - t / 2} ${w - g - t / 2},${cy - t / 2} ${w - g},${cy} ${w - g - t / 2},${cy + t / 2} ${g + t / 2},${cy + t / 2}`;
-    const V = (cx, y1, y2) => `${cx},${y1} ${cx + t / 2},${y1 + t / 2} ${cx + t / 2},${y2 - t / 2} ${cx},${y2} ${cx - t / 2},${y2 - t / 2} ${cx - t / 2},${y1 + t / 2}`;
-    const pts = [
-      H(t / 2),                                   // a
-      V(w - t / 2, t / 2 + g, h / 2 - g),         // b
-      V(w - t / 2, h / 2 + g, h - t / 2 - g),     // c
-      H(h - t / 2),                               // d
-      V(t / 2, h / 2 + g, h - t / 2 - g),         // e
-      V(t / 2, t / 2 + g, h / 2 - g),             // f
-      H(h / 2),                                   // g
-    ];
-    const grp = svg('g', { transform: `translate(${x},${y}) scale(${k}) skewX(-6)` }, parent);
-    return pts.map(p => svg('polygon', { points: p, class: 'sg' }, grp));
-  }
-  function setDigit(segs, n) { const m = SEG_MASK[n] || SEG_MASK[0]; segs.forEach((p, i) => p.classList.toggle('on', m[i] === '1')); }
-
-  function drawDigital(fb) {
-    // 판: HH:MM 큰 숫자 + 초 작은 숫자
-    const VW = 392, VH = 140;
-    const wrap = document.createElement('div');
-    wrap.className = 'dg-panel';
-    faceEl.appendChild(wrap);
-    const k = Math.min(fb.w / VW, fb.h / VH);
-    const g = svg('svg', { viewBox: `0 0 ${VW} ${VH}`, width: Math.floor(VW * k), height: Math.floor(VH * k) }, wrap);
-    const y0 = 20;
-    parts.d = [segDigit(g, 18, y0, 1), segDigit(g, 82, y0, 1), segDigit(g, 162, y0, 1), segDigit(g, 226, y0, 1)];
-    parts.col = [svg('circle', { cx: 144, cy: y0 + 32, r: 6, class: 'sg col' }, g), svg('circle', { cx: 140, cy: y0 + 70, r: 6, class: 'sg col' }, g)];
-    parts.sd = [segDigit(g, 304, y0 + 50, 0.5), segDigit(g, 338, y0 + 50, 0.5)];
+    if (kind === 'minimal') {
+      svg('circle', { cx: 100, cy: 100, r: 94, class: 'mn-bg' }, g);
+      for (let i = 0; i < 12; i++) { const [x, y] = at(83, i, 12); svg('circle', { cx: x, cy: y, r: i % 3 === 0 ? 3.4 : 1.9, class: 'mn-dot' }, g); }
+      svg('line', { x1: 100, y1: 100, x2: 100, y2: 54, class: 'mn-h' }, parts.h);
+      svg('line', { x1: 100, y1: 100, x2: 100, y2: 26, class: 'mn-m' }, parts.m);
+      svg('line', { x1: 100, y1: 110, x2: 100, y2: 20, class: 'mn-s' }, parts.s);
+      g.append(parts.h, parts.m, parts.s);
+      svg('circle', { cx: 100, cy: 100, r: 3.6, class: 'mn-cap' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 1.3, class: 'mn-cap2' }, g);
+    } else if (kind === 'station') {
+      svg('circle', { cx: 100, cy: 100, r: 95, class: 'st-rim' }, g);
+      ticks(60, 87, 80, 'st-tk', i => i % 5 === 0);
+      ticks(12, 87, 66, 'st-tk big');
+      svg('polygon', { points: '95.2,120 104.8,120 103.6,49 96.4,49', class: 'st-hd' }, parts.h);
+      svg('polygon', { points: '96.6,120 103.4,120 102.6,20 97.4,20', class: 'st-hd' }, parts.m);
+      svg('line', { x1: 100, y1: 130, x2: 100, y2: 44, class: 'st-s' }, parts.s);
+      svg('circle', { cx: 100, cy: 37, r: 8, class: 'st-sd' }, parts.s);
+      g.append(parts.h, parts.m, parts.s);
+      svg('circle', { cx: 100, cy: 100, r: 2.6, class: 'st-sd' }, g);
+    } else if (kind === 'classic') {
+      svg('circle', { cx: 100, cy: 100, r: 97, class: 'cl-rim' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 91, class: 'cl-bg' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 87, class: 'cl-ln' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 81, class: 'cl-ln' }, g);
+      ticks(60, 87, 81, 'cl-tk');
+      ticks(12, 87, 78, 'cl-tk big');
+      ROMAN.forEach((t, i) => {
+        const [x, y] = at(66, i, 12);
+        const n = svg('text', { x, y, class: 'cl-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
+        n.textContent = t;
+      });
+      svg('circle', { cx: 100, cy: 100, r: 24, class: 'cl-ln thin' }, g);
+      // 시침: 줄기 + 고리 + 마름모 끝
+      svg('line', { x1: 100, y1: 110, x2: 100, y2: 62, class: 'cl-shaft' }, parts.h);
+      svg('circle', { cx: 100, cy: 72, r: 5, class: 'cl-ring' }, parts.h);
+      svg('polygon', { points: '100,44 106.5,56 100,64 93.5,56', class: 'cl-hd' }, parts.h);
+      // 분침
+      svg('line', { x1: 100, y1: 112, x2: 100, y2: 36, class: 'cl-shaft m' }, parts.m);
+      svg('circle', { cx: 100, cy: 56, r: 3.6, class: 'cl-ring m' }, parts.m);
+      svg('polygon', { points: '100,20 104.5,29 100,36 95.5,29', class: 'cl-hd' }, parts.m);
+      // 초침: 가는 바늘 + 꼬리 원
+      svg('line', { x1: 100, y1: 122, x2: 100, y2: 22, class: 'cl-s' }, parts.s);
+      svg('circle', { cx: 100, cy: 116, r: 3.2, class: 'cl-sd' }, parts.s);
+      g.append(parts.h, parts.m, parts.s);
+      svg('circle', { cx: 100, cy: 100, r: 5, class: 'cl-cap' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 2, class: 'cl-cap2' }, g);
+    } else {
+      // 기본
+      svg('circle', { cx: 100, cy: 100, r: 96, class: 'an-rim' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 90, class: 'an-bg' }, g);
+      ticks(60, 86, 81, 'an-tk', i => i % 5 === 0);
+      ticks(12, 86, 76, 'an-tk big');
+      for (let n = 1; n <= 12; n++) {
+        const [x, y] = at(64, n, 12);
+        const t = svg('text', { x, y, class: 'an-num', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
+        t.textContent = n;
+      }
+      svg('line', { x1: 100, y1: 112, x2: 100, y2: 52, class: 'an-h' }, parts.h);
+      svg('line', { x1: 100, y1: 114, x2: 100, y2: 30, class: 'an-m' }, parts.m);
+      svg('line', { x1: 100, y1: 122, x2: 100, y2: 24, class: 'an-s' }, parts.s);
+      g.append(parts.h, parts.m, parts.s);
+      svg('circle', { cx: 100, cy: 100, r: 5, class: 'an-cap' }, g);
+      svg('circle', { cx: 100, cy: 100, r: 2, class: 'an-cap2' }, g);
+    }
   }
 
   /* 플립 */
@@ -217,26 +241,6 @@ const WallClock = (function () {
     row.append(parts.fh, colon, parts.fm, parts.fs);
   }
 
-  /* 원형 링 */
-  function drawRing(fb) {
-    const s = Math.floor(Math.min(fb.w, fb.h));
-    const g = svg('svg', { viewBox: '0 0 200 200', width: s, height: s }, faceEl);
-    const ring = (r, w, cls) => {
-      svg('circle', { cx: 100, cy: 100, r, class: 'rg-track', 'stroke-width': w }, g);
-      const c = svg('circle', { cx: 100, cy: 100, r, class: 'rg ' + cls, 'stroke-width': w, transform: 'rotate(-90 100 100)' }, g);
-      const L = 2 * Math.PI * r;
-      c.setAttribute('stroke-dasharray', L.toFixed(2));
-      c._L = L;
-      return c;
-    };
-    parts.rs = ring(92, 7, 'rs');
-    parts.rm = ring(80, 9, 'rm');
-    parts.rh = ring(66, 11, 'rh');
-    parts.rt = svg('text', { x: 100, y: 96, class: 'rg-t', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-    parts.rss = svg('text', { x: 100, y: 124, class: 'rg-s', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-  }
-  function setRing(c, f) { c.setAttribute('stroke-dashoffset', (c._L * (1 - f)).toFixed(2)); }
-
   /* ---------- 시간 갱신 ---------- */
   function tick(force) {
     const now = new Date();
@@ -248,25 +252,13 @@ const WallClock = (function () {
       if (!shown) return;
       dateEl.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${WD[now.getDay()]}요일`;
     }
-    if (theme === 'analog' && parts.h) {
-      const sf = S + ms / 1000, mf = M + sf / 60, hf = (H % 12) + mf / 60;
+    if (HANDS.includes(theme) && parts.h) {
+      const sf = TICK[theme] ? S : S + ms / 1000, mf = M + (S + ms / 1000) / 60, hf = (H % 12) + mf / 60;
       parts.h.setAttribute('transform', `rotate(${hf * 30} 100 100)`);
       parts.m.setAttribute('transform', `rotate(${mf * 6} 100 100)`);
       parts.s.setAttribute('transform', `rotate(${sf * 6} 100 100)`);
-    } else if (theme === 'digital' && parts.d) {
-      if (secChanged) {
-        const s = p2(H) + p2(M);
-        parts.d.forEach((segs, i) => setDigit(segs, +s[i]));
-        parts.sd.forEach((segs, i) => setDigit(segs, +p2(S)[i]));
-      }
-      const on = ms < 500;
-      parts.col.forEach(c => c.classList.toggle('on', on));
     } else if (theme === 'flip' && parts.fh) {
       if (secChanged) { setFlip(parts.fh, p2(H), !force); setFlip(parts.fm, p2(M), !force); setFlip(parts.fs, p2(S), !force); }
-    } else if (theme === 'ring' && parts.rs) {
-      const sf = S + ms / 1000, mf = M + sf / 60, hf = (H % 12) + mf / 60;
-      setRing(parts.rs, sf / 60); setRing(parts.rm, mf / 60); setRing(parts.rh, hf / 12);
-      if (secChanged) { parts.rt.textContent = p2(H) + ':' + p2(M); parts.rss.textContent = p2(S); }
     }
   }
 
