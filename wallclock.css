@@ -1,0 +1,65 @@
+/* =========================================================
+   wallclock.css — 벽시계 (wallclock.js) · 모든 class 는 wc-/an-/dg-/fl-/fc/rg- 로 시작
+   색은 앱 테마 색 변수를 따라감
+   ========================================================= */
+#wclock {
+  position: fixed; z-index: 40; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  cursor: pointer; user-select: none; -webkit-user-select: none; transition: opacity .16s;
+}
+#wclock.on { display: flex; }
+#wclock.wc-fade { opacity: 0; }
+#wclock .wc-face { display: flex; align-items: center; justify-content: center; min-height: 0; }
+#wclock .wc-face svg { display: block; overflow: visible; }
+#wclock .wc-date { font-weight: 700; color: var(--ink-soft); letter-spacing: -.2px; white-space: nowrap; line-height: 1.3; }
+#wclock .wc-dots { display: flex; gap: 6px; height: 6px; }
+#wclock .wc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+#wclock .wc-dots i.on { background: var(--accent); }
+
+/* 아날로그 */
+#wclock .an-rim { fill: var(--frame-soft); stroke: var(--frame); stroke-width: 3; }
+#wclock .an-bg { fill: var(--surface); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .08)); }
+#wclock .an-tk { stroke: var(--ink-mute); stroke-width: 1; stroke-linecap: round; }
+#wclock .an-tk.big { stroke: var(--ink); stroke-width: 2.6; }
+#wclock .an-num { fill: var(--ink); font-family: var(--font); font-size: 15px; font-weight: 700; }
+#wclock .an-h { stroke: var(--ink); stroke-width: 6; stroke-linecap: round; }
+#wclock .an-m { stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; }
+#wclock .an-s { stroke: var(--danger); stroke-width: 1.4; stroke-linecap: round; }
+#wclock .an-cap { fill: var(--danger); }
+#wclock .an-cap2 { fill: var(--surface); }
+
+/* 디지털 (7세그먼트) */
+#wclock .dg-panel { padding: 4px; border-radius: 14px; background: #10171E; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .06), 0 4px 14px rgba(0, 0, 0, .18); }
+#wclock .wc-digital .sg { fill: rgba(255, 255, 255, .05); transition: fill .08s; }
+#wclock .wc-digital .sg.on { fill: var(--sky); filter: drop-shadow(0 0 3px var(--sky)); }
+
+/* 플립 */
+#wclock .fl-row { --fh: 80px; display: flex; align-items: flex-end; gap: calc(var(--fh) * .08); }
+#wclock .fc {
+  --h: var(--fh); position: relative; width: calc(var(--h) * 1.2); height: var(--h); perspective: calc(var(--h) * 4);
+  font-family: var(--font); font-weight: 800; font-size: calc(var(--h) * .74); font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: #F4F6F8;
+}
+#wclock .fc.sm { --h: calc(var(--fh) * .62); }
+#wclock .fc > div { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; background: #1F2730; }
+#wclock .fc span { display: block; height: var(--h); line-height: var(--h); text-align: center; }
+#wclock .fc-up, #wclock .fc-fu { top: 0; border-radius: calc(var(--h) * .1) calc(var(--h) * .1) 0 0; }
+#wclock .fc-dn, #wclock .fc-fd { bottom: 0; border-radius: 0 0 calc(var(--h) * .1) calc(var(--h) * .1); background: #252E38 !important; }
+#wclock .fc-dn span, #wclock .fc-fd span { margin-top: calc(var(--h) * -.5); }
+#wclock .fc-up { box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .55); }
+#wclock .fc-fu { transform-origin: 50% 100%; z-index: 2; backface-visibility: hidden; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .55); }
+#wclock .fc-fd { transform-origin: 50% 0; z-index: 2; backface-visibility: hidden; transform: rotateX(90deg); }
+#wclock .fc.go .fc-fu { animation: wc-fu .3s ease-in forwards; }
+#wclock .fc.go .fc-fd { animation: wc-fd .3s .3s ease-out forwards; }
+@keyframes wc-fu { from { transform: rotateX(0); } to { transform: rotateX(-90deg); } }
+@keyframes wc-fd { from { transform: rotateX(90deg); } to { transform: rotateX(0); } }
+#wclock .fc:not(.go) .fc-fu, #wclock .fc:not(.go) .fc-fd { visibility: hidden; }
+#wclock .fl-col { display: flex; flex-direction: column; justify-content: center; gap: calc(var(--fh) * .22); height: var(--fh); }
+#wclock .fl-col i { width: calc(var(--fh) * .09); height: calc(var(--fh) * .09); border-radius: 50%; background: var(--ink-soft); }
+
+/* 원형 링 */
+#wclock .rg-track { fill: none; stroke: var(--line); }
+#wclock .rg { fill: none; stroke-linecap: round; }
+#wclock .rg.rs { stroke: var(--danger); }
+#wclock .rg.rm { stroke: var(--accent); }
+#wclock .rg.rh { stroke: var(--ok); }
+#wclock .rg-t { fill: var(--ink); font-family: var(--font); font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+#wclock .rg-s { fill: var(--ink-mute); font-family: var(--font); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }

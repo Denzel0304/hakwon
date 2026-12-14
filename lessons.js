@@ -1832,7 +1832,8 @@ const AttBook = {
       const sv = Lessons.isSaved(c.id, d);
       const reg = (c.days || []).includes(dowOf(d));
       const hn = hol[d];
-      return `<th class="ab-d ${d === today ? 'today' : ''} ${reg ? 'reg' : 'offday'} ${dowOf(d) === 0 ? 'sun' : ''} ${hn ? 'hol' : ''}" title="${hn ? '공휴일: ' + esc(hn) : reg ? '정규 수업일' : '정규 수업일 아님'}${sv ? ' · 기록 있음' : ''}">${+d.slice(8)}<small>${DOW[dowOf(d)]}</small></th>`;
+      const del = this.canDel(c, d);         // 직접 추가한 날(정규 수업일 아님)만 지울 수 있음
+      return `<th class="ab-d ${d === today ? 'today' : ''} ${reg ? 'reg' : 'offday'} ${dowOf(d) === 0 ? 'sun' : ''} ${hn ? 'hol' : ''}" title="${hn ? '공휴일: ' + esc(hn) : reg ? '정규 수업일' : '정규 수업일 아님'}${sv ? ' · 기록 있음' : ''}">${+d.slice(8)}<small>${DOW[dowOf(d)]}</small>${del ? `<button type="button" class="ab-del" data-delday="${c.id}|${d}" title="추가한 날짜 지우기">×</button>` : ''}</th>`;
     }).join('')}<th class="num">출</th><th class="num">지</th><th class="num">결</th><th class="num">조</th><th class="num" title="선보강">보</th></tr></thead><tbody>`;
     studs.forEach(s => {
       const sum = { P: 0, L: 0, A: 0, E: 0, M: 0 };
@@ -1858,6 +1859,38 @@ const AttBook = {
       h += `<td class="num">${sum.P}</td><td class="num">${sum.L}</td><td class="num">${sum.A}</td><td class="num">${sum.E}</td><td class="num">${sum.M}</td></tr>`;
     });
     return h + '</tbody></table></div>';
+  },
+
+  // ---------- 직접 추가한 날짜 지우기 ----------
+  // 지울 수 있는 날: 이 반의 정규 수업 요일이 아니고, '+ 날짜 추가'로 넣었거나 이 반 기록이 있는 날
+  // (옮겨온 학생의 이전 반 기록 때문에 보이는 날은 이 반에 지울 것이 없으므로 제외)
+  canDel(c, d) {
+    if ((c.days || []).includes(dowOf(d))) return false;
+    return !!(this.extra[c.id + '|' + d] || Store.get('lessons', Lessons.lessonId(c.id, d)));
+  },
+  // 출결만 있으면 확인 후 삭제 / 진도·숙제·메모·할일·보강 기록이 있으면 막고 안내
+  async delDay(cid, d) {
+    const c = Store.get('classes', cid);
+    if (!c || !isYmd(d)) return;
+    if ((c.days || []).includes(dowOf(d))) { toast('정규 수업일은 지울 수 없습니다'); return; }
+    const l = Store.get('lessons', Lessons.lessonId(cid, d));
+    const lbl = `${c.name} · ${fmtMD(d)}`;
+    if (l) {
+      const why = [];
+      if ([l.progress, l.homework, l.memo].some(v => stripZws(v || '').trim()) || (l.np && l.np.length) || (l.dist && l.dist.length) || (l.gp && l.gp.length)) why.push('진도·숙제·메모');
+      if (Store.where('todos', t => t.lessonId === l.id).length) why.push('할일');
+      if (Store.where('makeups', m => m.lessonId === l.id).length) why.push('결석+보강');
+      if (why.length) {
+        await alertDlg('날짜를 지울 수 없습니다', `${lbl}\n이 날에는 출결 말고도 ${why.join(', ')} 기록이 있어 지울 수 없습니다.\n진도+일지 · 결석+보강에서 그 기록을 먼저 정리하세요.`);
+        return;
+      }
+    }
+    const n = l && l.att ? Object.keys(l.att).length : 0;
+    if (!await confirmDlg(`${lbl} 날짜를 출석부에서 지울까요?` + (n ? `\n이 날 출결 ${n}명 기록도 함께 지워집니다.\n삭제하면 되돌릴 수 없습니다.` : ''), '삭제', true)) return;
+    delete this.extra[cid + '|' + d];
+    if (l && Store.get('lessons', l.id)) Store.del('lessons', l.id);
+    toast('날짜를 지웠습니다');
+    App.render();
   },
 
   // 출석부에 보일 반: 진행 중인 반만 (종료된 반은 보이지 않음)
@@ -1954,7 +1987,7 @@ const AttBook = {
     this._mv = {};
     const all = Classes.sorted(Store.all('classes'));
     if (!all.length) { main.innerHTML = h + '<div class="panel"><div class="empty">반이 없습니다. 반 메뉴에서 반을 만드세요.</div></div></div>'; this.bind(main); return; }
-    h += `<div class="toolbar small soft"><span>칸을 누를 때마다 출 → 지 → 결 → 조 → 빈칸 순으로 바뀌고 바로 저장됩니다 (오늘까지만). 보강 등 다른 날은 반마다 “+ 날짜 추가”로 넣고 해당 학생만 체크하세요. 미리 알게 된 결석은 결석+보강의 “결석 예정”에서 등록합니다 (점선 칸).</span></div>`;
+    h += `<div class="toolbar small soft"><span>칸을 누를 때마다 출 → 지 → 결 → 조 → 빈칸 순으로 바뀌고 바로 저장됩니다 (오늘까지만). 보강 등 다른 날은 반마다 “+ 날짜 추가”로 넣고 해당 학생만 체크하세요 (잘못 넣은 날은 날짜 아래 ×로 지움). 미리 알게 된 결석은 결석+보강의 “결석 예정”에서 등록합니다 (점선 칸).</span></div>`;
     this.shownClasses(Y, M).forEach(c => {
       const { dates, studs, srcs } = this.monthData(c, Y, M);
       h += `<div class="panel ab-sec" data-sec="${c.id}"><div class="ab-sec-head"><h2>${Classes.dot(c)}${esc(c.name)}${c.active === false ? ' <span class="badge gray">종료</span>' : ''}
@@ -1979,6 +2012,8 @@ const AttBook = {
         App.render(); return;
       }
       if (e.target.closest('[data-pdf]')) { this.pdf(); return; }
+      const dd = e.target.closest('[data-delday]');
+      if (dd) { const [cid, d] = dd.dataset.delday.split('|'); this.delDay(cid, d); return; }
       const cell = e.target.closest('td[data-d]');
       if (cell) {
         if (cell.dataset.d > todayStr()) { toast('내일 이후 날짜는 결석+보강의 “결석 예정”에서 등록하세요'); return; }

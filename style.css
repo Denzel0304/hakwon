@@ -692,6 +692,9 @@ body.ttp-drag, body.ttp-drag * { cursor: var(--ttp-cur, move) !important; user-s
 .tbl.ab th.ab-d.offday { color: var(--ink-mute); font-weight: 500; }
 .tbl.ab th.ab-d.reg { background: var(--accent-soft); color: var(--accent-ink); }
 .tbl.ab th.ab-d.sun.offday { color: #E3A1A4; }
+/* 직접 추가한 날짜 지우기 (정규 수업일이 아닌 날만) */
+.tbl.ab th.ab-d .ab-del { display: block; margin: 2px auto 0; width: 18px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink-mute); font-size: 14px; line-height: 16px; font-weight: 700; cursor: pointer; }
+.tbl.ab th.ab-d .ab-del:hover { background: var(--danger-soft); color: var(--danger); }
 .tbl.ab td.ab-c.reg { background-color: var(--tint-3); }
 .tbl.ab td.ab-c.out { background-color: #FAFBFC; }
 .tbl.ab td.ab-c .dash { color: var(--line-strong); font-weight: 400; }
