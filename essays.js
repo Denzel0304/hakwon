@@ -9,7 +9,7 @@
          { id, num, sents:[{ id, en, ko }] }               ← 모의고사
          { id, unitId, name, sents:[{ id, en, ko }] }      ← 교과서·부교재
        ] }
-   · 인쇄 (이 탭의 인쇄 창): 여러 교재에서 하위 항목을 고름 → 한 부 = 요약(영문 + 한글) → 따라쓰기 노트(한 장에 2문장)
+   · 인쇄 (이 탭의 인쇄 창): 위에서 고른 교재 하나(교과서·부교재는 보고 있는 과·강)의 하위 항목을 고름 (안 고르면 열지 않음, 2026-12-15) → 한 부 = 요약(영문 + 한글) → 따라쓰기 노트(한 장에 2문장)
        양면 프린터 사용: 요약이 홀수 쪽이면 빈 면, 노트가 홀수 쪽이면 빈 면 → 다음 부가 늘 새 종이에서 시작
        종이·머리글(학원명·날짜·이름)·인쇄 방식은 표지+양식(Prints.kit)의 것을 그대로 씀
    · 교재 고르기 (2026-12-05, 변형문제·제목+동반의어 탭과 같은 모양)
@@ -280,7 +280,10 @@ const Essays = {
     const b = e.target.closest('[data-wa]');
     if (!b || b.disabled) return;
     const a = b.dataset.wa, m = NP.mat(this.matId);
-    if (a === 'print') { this.openPrint(); return; }
+    if (a === 'print') {   // 인쇄 = 위에서 고른 교재 하나 (교과서·부교재는 보고 있는 과·강) (2026-12-15)
+      if (!m || !this.okMat(m)) { toast('먼저 위에서 인쇄할 교재를 고르세요.'); $('[data-wrmat]', main).focus(); return; }
+      this.openPrint(); return;
+    }
     if (a === 'extract') { this.openExtract(); return; }
     if (a === 'extneed') { this.openExtract(true); return; }
     if (a === 'condup') { const fi = $('[data-wrcfile]', main); if (fi) fi.click(); return; }
@@ -500,11 +503,22 @@ const Essays = {
   printMats() {
     return this.mats().map(m => ({ m, gs: this.ordered(m, this.groupsOf(m.id)).filter(g => (g.sents || []).length) })).filter(x => x.gs.length);
   },
-  // 고른 하위 항목의 문장 (교재 순서 → 항목 순서 → 문장 순서)
+  // 인쇄 창에 보이는 범위 (2026-12-15): 위에서 고른 교재 하나 — 교과서·부교재는 화면에서 보고 있는 과·강의 항목만
+  //   (추출하기 창은 그대로 printMats() 전체를 씀. 선택 this.sel 은 추출하기와 같이 쓰므로 범위 밖 선택은 지우지 않고 인쇄에서만 뺌)
+  pMats() {
+    const m = this.matId ? NP.mat(this.matId) : null;
+    const x = m ? this.printMats().find(y => y.m.id === m.id) : null;
+    if (!x) return [];
+    if (this.isMock(m)) return [x];
+    const cur = this.curUnit(m), ids = (m.units || []).map(u => u.id);
+    const gs = x.gs.filter(g => cur === '__gone' ? !ids.includes(g.unitId) : g.unitId === cur);
+    return gs.length ? [{ m, gs }] : [];
+  },
+  // 고른 하위 항목의 문장 (교재 순서 → 항목 순서 → 문장 순서) — 인쇄 창 범위 안에서만
   // no: 한 항목(18번·본문 4 등) 안에 문장이 2개 이상일 때만 그 항목 안의 번호 1, 2, … (1개면 번호 없음)
   items() {
     const out = [];
-    this.printMats().forEach(({ m, gs }) => gs.forEach(g => {
+    this.pMats().forEach(({ m, gs }) => gs.forEach(g => {
       if (!this.sel.has(g.id)) return;
       g.sents.forEach((s, j) => out.push({ key: s.id, m, g, no: g.sents.length > 1 ? j + 1 : 0, label: this.gLabel(m, g), en: s.en, ko: s.ko }));
     }));
@@ -513,18 +527,22 @@ const Essays = {
 
   openPrint() {
     const K = Prints.kit;
-    const pm = this.printMats();
-    if (!pm.length) { toast('인쇄할 문장이 없습니다. 먼저 문장을 등록하세요.'); return; }
+    const m0 = this.matId ? NP.mat(this.matId) : null;
+    const pm = this.pMats();
+    if (!pm.length) { toast(this.isMock(m0) ? '이 교재에 등록된 서술형 문장이 없습니다. 먼저 문장을 등록하세요.' : `지금 보고 있는 ${m0 && m0.type === 'sub' ? '강' : '과'}에 등록된 서술형 문장이 없습니다. 먼저 문장을 등록하세요.`); return; }
     this.loadSet();
     K.ensureAssets(); this.ensureCss();
     // 없어진 항목은 선택에서 뺀다
-    const live = new Set(pm.reduce((a, x) => a.concat(x.gs.map(g => g.id)), []));
+    const live = new Set(this.printMats().reduce((a, x) => a.concat(x.gs.map(g => g.id)), []));
     [...this.sel].forEach(id => { if (!live.has(id)) this.sel.delete(id); });
+    // 범위(이 교재 · 이 과) 안에서 고른 항목이 없으면 범위 전체를 골라 둔다
+    const scope = pm[0].gs;
+    if (!scope.some(g => this.sel.has(g.id))) scope.forEach(g => this.sel.add(g.id));
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         <div class="pr-sec"><h2>범위</h2>
           <div class="wx-psbtn"><button type="button" class="btn sm" data-wa="wp-all">전체 선택</button><button type="button" class="btn sm" data-wa="wp-none">선택 해제</button></div>
-          <div class="wx-pslist" data-wrsel>${this.selHtml()}</div>
+          <div class="wx-pslist" data-wrsel>${this.selHtml(pm)}</div>
           <p class="pr-hint" data-wrsum></p></div>
         <div class="pr-sec"><h2>글자</h2>
           <label class="pr-fld"><span>학원명</span><input type="text" data-wp-ac value="${esc(K.academy())}" placeholder="학원명을 입력하세요" maxlength="40" autocomplete="off"></label>
@@ -554,7 +572,7 @@ const Essays = {
         const syncIndet = () => $$('[data-indet]', b).forEach(x => { x.indeterminate = true; });
         const refreshSel = () => {
           const box = $('[data-wrsel]', b), top = box.scrollTop;
-          box.innerHTML = this.selHtml(); box.scrollTop = top; syncIndet(); upd();
+          box.innerHTML = this.selHtml(this.pMats()); box.scrollTop = top; syncIndet(); upd();
         };
         syncIndet();
         b.addEventListener('click', (e) => {
@@ -562,8 +580,8 @@ const Essays = {
           if (chip) { const id = chip.dataset.wsg; if (this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); refreshSel(); return; }
           const bt = e.target.closest('[data-wa]'); if (!bt) return;
           const a = bt.dataset.wa;
-          if (a === 'wp-all') { this.printMats().forEach(x => x.gs.forEach(g => this.sel.add(g.id))); refreshSel(); }
-          else if (a === 'wp-none') { this.sel.clear(); refreshSel(); }
+          if (a === 'wp-all') { this.pMats().forEach(x => x.gs.forEach(g => this.sel.add(g.id))); refreshSel(); }
+          else if (a === 'wp-none') { this.pMats().forEach(x => x.gs.forEach(g => this.sel.delete(g.id))); refreshSel(); }   // 추출하기 선택은 그대로
           else if (a === 'wp-date-clear') { this.pr.date = ''; $('[data-wp-date]', b).value = ''; upd(); }
           else if (a === 'wp-print') this.doPrint(b);
         });
@@ -579,7 +597,7 @@ const Essays = {
         b.addEventListener('change', (e) => {
           const t = e.target;
           if (t.matches('[data-wsm]')) {
-            const x = this.printMats().find(y => y.m.id === t.dataset.wsm);
+            const x = this.pMats().find(y => y.m.id === t.dataset.wsm);
             if (x) x.gs.forEach(g => { if (t.checked) this.sel.add(g.id); else this.sel.delete(g.id); });
             refreshSel();
           } else if (t.matches('[data-wp-duplex]')) {
@@ -598,8 +616,9 @@ const Essays = {
   },
 
   // 범위 고르기: 교재별 체크 + 항목 칩 (교과서·부교재는 과·강별 줄)
-  selHtml() {
-    const pm = this.printMats();
+  // pm 을 주면 그 범위만 (인쇄 창 = pMats()), 안 주면 전체 (추출하기 창)
+  selHtml(pm) {
+    pm = pm || this.printMats();
     return pm.map(({ m, gs }) => {
       const on = gs.filter(g => this.sel.has(g.id)).length;
       const chip = (g) => `<button type="button" class="np-c sm ${this.sel.has(g.id) ? 'on' : ''}" data-wsg="${g.id}">${esc(this.isMock(m) ? g.num + '번' : g.name)}<small class="wx-cnt">${g.sents.length}</small></button>`;

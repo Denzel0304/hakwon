@@ -18,7 +18,7 @@
      삽입·순서 기록: { key: 교재id|#insert · 교재id|#order, matId, kind:'#insert'|'#order', at, recs:[지문마다] (+ 교과서: exam) }
        같은 교재에 같은 종류 파일을 다시 올리면 바뀜
    · 내려받기: 회차 하나 / 모든 회차를 zip 하나로 (은행 json · 삽입 json · 순서 json) → 그대로 다시 올릴 수 있음 (다른 PC로 옮길 때)
-   · 인쇄 (이 탭의 인쇄 창): 범위(회차별 지문) · 유형(16개, 하나씩) · 지문(원문/변형 약·중·강) · 개수 · 배열
+   · 인쇄 (이 탭의 인쇄 창): 범위(위에서 고른 회차·과 하나의 지문 — 안 고르면 인쇄 못 함, 2026-12-15) · 유형(16개, 하나씩) · 지문(원문/변형 약·중·강) · 개수 · 배열
        배열: 유형 = 유형별로 묶기(기본) / 섞기, 번호 = 순서대로(기본) / 섞기 (섞으면 같은 지문은 붙지 않게)
        한 부 = 문제지(2단) (+빈 면) + 해설지 (+빈 면) → 해설지는 늘 새 종이에서 시작
        해설지: 문항마다 정답 + 해설 (지문 해석은 넣지 않음). 삽입·순서는 정답만
@@ -399,7 +399,11 @@ const Banks = {
       this._upMat = m.id;
       $('[data-bkfile]', main).click(); return;
     }
-    if (a === 'print') { this.openPrint(); return; }
+    if (a === 'print') {
+      // 인쇄 = 위에서 고른 회차·과 하나만 (2026-12-15). 여러 교재를 섞는 것은 모의 시험뿐
+      if (!this.matId || !this.grp(this.matId)) { toast('먼저 위에서 인쇄할 모의고사 회차나 교과서 과를 고르세요.'); $('[data-bkmat]', main).focus(); return; }
+      this.openPrint(); return;
+    }
     if (a === 'mock') { MockTest.open(); return; }
     if (a === 'help') { EssayTest.help(); return; }
     if (a === 'condgo') { Variants.tab = 'wr'; Essays.matId = ''; App.render(true); return; }
@@ -705,18 +709,20 @@ const Banks = {
     if (this.arr.num === 'asc') return list.slice().sort((a, b) => byNum(a, b) || rs(a, b));
     return spread(list.slice().sort(rs));
   },
+  // 인쇄 창에 보이는 교재 = 위에서 고른 회차·과 하나 (2026-12-15)
+  pdm() { return this.dataMats().filter(d => d.m.id === this.matId); },
   items() {
-    const dm = this.dataMats();
+    const dm = this.pdm();
     return this.arrange(this.limit(this.picked(dm)), dm);
   },
 
   openPrint() {
     const K = Prints.kit;
-    const dm = this.dataMats();
-    if (!dm.length) { toast('인쇄할 변형문제가 없습니다. 먼저 파일을 올리세요.'); return; }
+    const dm = this.pdm();
+    if (!dm.length) { toast(`이 ${this.gWord(this.grp(this.matId))}에 올린 변형문제가 없습니다. 먼저 파일을 올리세요.`); return; }
     this.loadSet();
     K.ensureAssets(); this.ensureCss();
-    // 없어진 지문은 선택에서 뺀다
+    // 없어진 지문 · 다른 교재의 지문은 선택에서 뺀다
     const live = new Set(); dm.forEach(({ its }) => its.forEach(x => live.add(x.gk)));
     [...this.sel].forEach(k => { if (!live.has(k)) this.sel.delete(k); });
     // 처음 열면 보고 있던 교재의 지문을 골라 둔다
@@ -725,7 +731,6 @@ const Banks = {
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         <div class="pr-sec"><h2>범위</h2>
-          <div style="margin-bottom:6px">${this.examSelHtml(this.examId, this.examListBk())}</div>
           <div class="wx-psbtn"><button type="button" class="btn sm" data-bka="bp-all">전체 선택</button><button type="button" class="btn sm" data-bka="bp-none">선택 해제</button></div>
           <div class="wx-pslist" data-bksel>${this.selHtml(dm)}</div></div>
         <div class="pr-sec"><h2>유형</h2>
@@ -772,7 +777,7 @@ const Banks = {
         const syncIndet = () => $$('[data-indet]', b).forEach(x => { x.indeterminate = true; });
         // 범위·유형·지문이 바뀌면 왼쪽 숫자도 다시
         const refreshPick = () => {
-          const d = this.dataMats();
+          const d = this.pdm();
           const box = $('[data-bksel]', b), top = box.scrollTop;
           box.innerHTML = this.selHtml(d); box.scrollTop = top;
           $('[data-bktypes]', b).innerHTML = this.typesHtml(d);
@@ -789,9 +794,9 @@ const Banks = {
           if (vc) { const v = vc.dataset.bkv; if (this.vars.has(v)) this.vars.delete(v); else this.vars.add(v); refreshPick(); return; }
           const bt = e.target.closest('[data-bka]'); if (!bt) return;
           const a = bt.dataset.bka;
-          if (a === 'bp-all') { this.dataMats().forEach(d => d.its.forEach(x => this.sel.add(x.gk))); refreshPick(); }
+          if (a === 'bp-all') { this.pdm().forEach(d => d.its.forEach(x => this.sel.add(x.gk))); refreshPick(); }
           else if (a === 'bp-none') { this.sel.clear(); refreshPick(); }
-          else if (a === 'bt-all') { const d = this.dataMats(); this.availTypes(d).forEach(t => this.types.add(t)); refreshPick(); }
+          else if (a === 'bt-all') { const d = this.pdm(); this.availTypes(d).forEach(t => this.types.add(t)); refreshPick(); }
           else if (a === 'bt-none') { this.types.clear(); refreshPick(); }
           else if (a === 'bp-shuffle') { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); }
           else if (a === 'bp-date-clear') { this.pr.date = ''; $('[data-bp-date]', b).value = ''; upd(); }
@@ -805,13 +810,8 @@ const Banks = {
         });
         b.addEventListener('change', (e) => {
           const t = e.target;
-          if (t.matches('[data-bkexam]')) {
-            this.examId = t.value;
-            const ex = t.value ? Store.get('exams', t.value) : null;
-            if (ex) { this.sel = this.examGks(ex, this.dataMats()); if (!this.sel.size) toast('이 시험 범위에 올린 변형문제가 없어요.'); }
-            refreshPick();
-          } else if (t.matches('[data-bsm]')) {
-            const d = this.dataMats().find(y => y.m.id === t.dataset.bsm);
+          if (t.matches('[data-bsm]')) {
+            const d = this.pdm().find(y => y.m.id === t.dataset.bsm);
             if (d) d.its.forEach(x => { if (t.checked) this.sel.add(x.gk); else this.sel.delete(x.gk); });
             refreshPick();
           } else if (t.matches('[name="bk-cnt"]')) {

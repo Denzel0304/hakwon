@@ -6,7 +6,7 @@
        기록: { key, matId, kind:'#vocab', at, exam, passages:[파일 속 지문 그대로] } — 같은 교재에 다시 올리면 바뀜
    · 붙는 곳 = 고등 모의고사 회차 + 고등 교과서 과 (중등 모의고사·중등 교과서는 뺌)
        교과서 파일 = exam.src 'text' 표시가 있는 파일 (제목+동반의어 탭과 같은 규칙: 모의고사 파일 ↔ 교과서 과는 올리지 않음)
-   · 단어 시험: 범위(회차별 지문 · 학교 시험 범위) · 문항 수 · 순서대로/무작위 · 학교 칸
+   · 단어 시험: 범위(위에서 고른 회차·과 하나의 지문 — 안 고르면 열지 않음, 2026-12-15) · 문항 수 · 순서대로/무작위 · 학교 칸
        영→한만 · 단어와 숙어를 구분하지 않고 모두 출제 (2026-12-06 사용자 확정)
        문항 뽑기·시험지 양식·범위·출력 칸·미리보기는 제목+동반의어 탭(Notes)의 단어 시험 것을 그대로 빌려 씀
        종이는 학생 › 단어 출제의 50칸 시험지·정답지 양식 그대로 (Vocas.kit)
@@ -31,7 +31,7 @@ const VocabTest = {
 
   // 범위·출력 칸·미리보기·문항 뽑기·시험지는 제목+동반의어 탭(Notes)의 것을 그대로 빌려 씀 (this = VocabTest)
   selHtml: Notes.selHtml, rangeSecHtml: Notes.rangeSecHtml, bindCommon: Notes.bindCommon, thumbs: Notes.thumbs,
-  outputSecHtml: Notes.outputSecHtml, prepSel: Notes.prepSel, picked: Notes.picked, gkMats: Notes.gkMats,
+  outputSecHtml: Notes.outputSecHtml, prepSel: Notes.prepSel, picked: Notes.picked, gkMats: Notes.gkMats, pdm: Notes.pdm,
   loadSet: Notes.loadSet, saveSet: Notes.saveSet,
   wkey: Notes.wkey, pool: Notes.pool, chipCnt: Notes.chipCnt, makeItems: Notes.makeItems, rangeText: Notes.rangeText,
   testPages: Notes.testPages, pad: Notes.pad, testHtml: Notes.testHtml, clsSchool: Notes.clsSchool,
@@ -130,7 +130,10 @@ const VocabTest = {
       this._upMat = m.id;
       $('[data-vtfile]', main).click(); return;
     }
-    if (a === 'test') { this.openTest(); return; }
+    if (a === 'test') {   // 인쇄(단어 시험) = 위에서 고른 회차·과 하나만 (2026-12-15)
+      if (!this.matId || !this.grp(this.matId)) { toast('먼저 위에서 인쇄할 모의고사 회차나 교과서 과를 고르세요.'); $('[data-vtmat]', main).focus(); return; }
+      this.openTest(); return;
+    }
     if (a === 'del') { this.del(this.matId); return; }
     if (a === 'down') { this.download(this.matId ? this.grp(this.matId) : null); return; }
   },
@@ -259,8 +262,8 @@ const VocabTest = {
   },
   openTest() {
     const K = Prints.kit;
-    const dm = this.dataMats();
-    if (!dm.length) { toast('단어 시험을 낼 단어 DB가 없습니다. 먼저 파일을 올리세요.'); return; }
+    const dm = this.pdm();
+    if (!dm.length) { toast(`이 ${Banks.gWord(this.grp(this.matId))}에 올린 단어 DB가 없습니다. 먼저 파일을 올리세요.`); return; }
     if (typeof Vocas === 'undefined' || !Vocas.kit) { toast('단어 출제 양식을 불러오지 못했습니다.'); return; }
     this.loadSet(); this.prepSel(dm);
     this.wt.n = '';   // 열 때마다 문항 수는 '전체'부터
@@ -294,7 +297,7 @@ const VocabTest = {
         let common = null;
         const refresh = () => {
           const box = $('[data-ntsel]', b), top = box.scrollTop;
-          box.innerHTML = this.selHtml(this.dataMats(), cnt); box.scrollTop = top;
+          box.innerHTML = this.selHtml(this.pdm(), cnt); box.scrollTop = top;
           common.syncIndet(); upd();
         };
         common = this.bindCommon(b, md, {

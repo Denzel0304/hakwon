@@ -11,7 +11,7 @@
        같은 종류의 쪽은 회차 안에서 배율 하나 (회차 전체 지문 중 가장 긴 지문에 맞춤 → 몇 지문만 골라도 같은 크기)
        두 단락 지문(41-42)의 수업용 자료만 따로 더 줄여 한 쪽. 머리글(번호·쪽 이름·회차)은 줄이지 않음
        남는 높이: 수업용 자료 = 줄 사이를 고르게 · 한줄 해석·스크램블 = 쓰는 줄 · 백지노트 = 영어 행간(최대 2.6)
-   · 인쇄 창: 범위(회차별 지문 칩 · 학교 시험 범위) · 종류(4종 중 고르기) · 양면 — 틀은 제목+동반의어 인쇄 창 것을 그대로 빌려 씀
+   · 인쇄 창: 범위(위에서 고른 회차 하나의 지문 칩 — 안 고르면 열지 않음, 2026-12-15) · 종류(4종 중 고르기) · 양면 — 틀은 제목+동반의어 인쇄 창 것을 그대로 빌려 씀
    ========================================================= */
 const Lesson4 = {
   FORMAT: 'mg77-jikdok-v1',
@@ -33,7 +33,7 @@ const Lesson4 = {
 
   // 인쇄 창의 범위·출력 칸·미리보기는 제목+동반의어 탭(Notes)의 것을 그대로 빌려 씀 (this = Lesson4)
   selHtml: Notes.selHtml, rangeSecHtml: Notes.rangeSecHtml, bindCommon: Notes.bindCommon, thumbs: Notes.thumbs,
-  outputSecHtml: Notes.outputSecHtml, prepSel: Notes.prepSel, picked: Notes.picked, gkMats: Notes.gkMats,
+  outputSecHtml: Notes.outputSecHtml, prepSel: Notes.prepSel, picked: Notes.picked, gkMats: Notes.gkMats, pdm: Notes.pdm,
   // 학교 시험 범위: 범위에 모의고사가 있는 고등 시험 (변형문제 탭 것)
   examList: Banks.examList, examLabel: Banks.examLabel, examSelHtml: Banks.examSelHtml,
 
@@ -142,7 +142,10 @@ const Lesson4 = {
       this._upMat = m.id;
       $('[data-l4file]', main).click(); return;
     }
-    if (a === 'print') { this.openPrint(); return; }
+    if (a === 'print') {   // 인쇄 = 위에서 고른 회차 하나만 (2026-12-15)
+      if (!this.matId || !this.grp(this.matId)) { toast('먼저 위에서 인쇄할 모의고사 회차를 고르세요.'); $('[data-l4mat]', main).focus(); return; }
+      this.openPrint(); return;
+    }
     if (a === 'del') { this.del(this.matId); return; }
     if (a === 'down') { this.download(this.matId ? this.grp(this.matId) : null); return; }
   },
@@ -406,8 +409,8 @@ const Lesson4 = {
   saveSet() { try { localStorage.setItem(this.LS, JSON.stringify(this.set)); } catch (e) { /* 저장 못 해도 이번에는 그대로 씀 */ } },
   kindsHtml() { return this.KINDS.map(([k, nm]) => `<button type="button" class="np-c sm ${this.set.kinds.includes(k) ? 'on' : ''}" data-l4k="${k}">${nm}</button>`).join(''); },
   openPrint() {
-    const dm = this.dataMats();
-    if (!dm.length) { toast('인쇄할 수업용 자료가 없습니다. 먼저 파일을 올리세요.'); return; }
+    const dm = this.pdm();
+    if (!dm.length) { toast('이 회차에 올린 수업용 자료가 없습니다. 먼저 파일을 올리세요.'); return; }
     this.loadSet(); this.prepSel(dm);
     Prints.kit.ensureAssets(); this.ensureCss();
     const dxHint = () => this.set.duplex ? '지문마다 쪽 수가 홀수면 빈 면을 넣어 모든 지문이 늘 같은 면에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요.';
@@ -427,7 +430,7 @@ const Lesson4 = {
         let common = null;
         const refresh = () => {
           const box = $('[data-ntsel]', b), top = box.scrollTop;
-          box.innerHTML = this.selHtml(this.dataMats()); box.scrollTop = top;
+          box.innerHTML = this.selHtml(this.pdm()); box.scrollTop = top;
           $('[data-l4ks]', b).innerHTML = this.kindsHtml();
           common.syncIndet(); upd();
         };
@@ -438,13 +441,6 @@ const Lesson4 = {
             const ks = new Set(this.set.kinds);
             if (ks.has(k.dataset.l4k)) { if (ks.size === 1) { toast('한 가지는 골라야 해요.'); return true; } ks.delete(k.dataset.l4k); } else ks.add(k.dataset.l4k);
             this.set.kinds = this.KINDS.map(x => x[0]).filter(x => ks.has(x)); this.saveSet(); refresh(); return true;
-          },
-          change: (e) => {   // 학교 시험 범위 (빌려 쓴 처리의 안내 문장만 이 탭에 맞게)
-            if (!e.target.matches('[data-bkexam]')) return false;
-            this.examId = e.target.value;
-            const ex = e.target.value ? Store.get('exams', e.target.value) : null;
-            if (ex) { this.sel = Banks.examGks(ex, this.gkMats(this.dataMats())); if (!this.sel.size) toast('이 시험 범위에 올린 수업용 자료가 없어요.'); }
-            refresh(); return true;
           },
         });
         this.prevBuild(b, md);

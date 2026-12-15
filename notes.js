@@ -21,7 +21,7 @@
          → 교과서 파일은 모의고사 회차에, 표시 없는 파일(모의고사 파일)은 교과서 과에 올리지 못함
          → 고른 과와 unit 이 다르면 같은 교과서의 맞는 과로 바꿔 올림 (없으면 경고)
        주제·제목·요지·단어가 없는 본문이 있음 (출제 기준대로 비움) → 빈 칸은 화면·인쇄에서 숨김
-       범위·인쇄·단어 시험에 모의고사 회차와 교과서 과를 섞어 고를 수 있음 · 학교 시험 범위의 교과서 과 → 그 과의 본문 전체
+       인쇄·단어 시험 = 위에서 고른 회차·과 하나의 지문만 (안 고르면 열지 않음 · 학교 시험 범위 칸 없앰, 2026-12-15)
    ========================================================= */
 const Notes = {
   FORMAT: 'mg77-note-v1',
@@ -62,6 +62,8 @@ const Notes = {
   groups() { return Banks.groups(); },
   // 노트가 있는 교재 → [{ m, ps:[지문] }]
   dataMats() { return this.groups().map(m => ({ m, ps: this.passages(m.id) })).filter(x => x.ps.length); },
+  // 인쇄 창 · 단어 시험 창에 보이는 교재 = 위에서 고른 회차·과 하나 (2026-12-15 · 수업용 자료 · 단어 시험 탭도 빌려 씀)
+  pdm() { return this.dataMats().filter(d => d.m.id === this.matId); },
   // 탭 옆 숫자: 노트가 올라간 모의고사 회차 + 교과서 과 수
   count() { return this.groups().filter(m => this.rec(m.id)).length; },
   lab(m, n) { return Banks.numLabel(m, n); },
@@ -173,8 +175,11 @@ const Notes = {
       this._upMat = m.id;
       $('[data-ntfile]', main).click(); return;
     }
-    if (a === 'print') { this.openPrint(); return; }
-    if (a === 'test') { this.openTest(); return; }
+    if (a === 'print' || a === 'test') {   // 인쇄 · 단어 시험 = 위에서 고른 회차·과 하나만 (2026-12-15)
+      if (!this.matId || !Banks.grp(this.matId)) { toast(`먼저 위에서 ${a === 'print' ? '인쇄할' : '단어 시험을 낼'} 모의고사 회차나 교과서 과를 고르세요.`); $('[data-ntmat]', main).focus(); return; }
+      if (a === 'print') this.openPrint(); else this.openTest();
+      return;
+    }
     if (a === 'del') { this.del(this.matId); return; }
     if (a === 'down') { this.download(this.matId ? Banks.grp(this.matId) : null); return; }
   },
@@ -316,7 +321,6 @@ const Notes = {
   },
   rangeSecHtml(dm, cntFn) {
     return `<div class="pr-sec"><h2>범위</h2>
-      <div style="margin-bottom:6px">${this.examSelHtml(this.examId)}</div>
       <div class="wx-psbtn"><button type="button" class="btn sm" data-nta="p-all">전체 선택</button><button type="button" class="btn sm" data-nta="p-none">선택 해제</button></div>
       <div class="wx-pslist" data-ntsel>${this.selHtml(dm, cntFn)}</div></div>`;
   },
@@ -331,7 +335,7 @@ const Notes = {
       if (cb.click && cb.click(e)) return;
       const bt = e.target.closest('[data-nta],[data-bka]'); if (!bt) return;
       const a = bt.dataset.nta || bt.dataset.bka;
-      if (a === 'p-all') { this.dataMats().forEach(({ m, ps }) => ps.forEach(p => this.sel.add(m.id + '|' + p.num))); cb.refresh(); }
+      if (a === 'p-all') { this.pdm().forEach(({ m, ps }) => ps.forEach(p => this.sel.add(m.id + '|' + p.num))); cb.refresh(); }
       else if (a === 'p-none') { this.sel.clear(); cb.refresh(); }
       else if (a === 'bp-date-clear') { this.pr.date = ''; const d = $('[data-bp-date]', b); if (d) d.value = ''; cb.upd(); }
       else if (a === 'p-print') cb.print();
@@ -345,13 +349,8 @@ const Notes = {
     b.addEventListener('change', (e) => {
       const t = e.target;
       if (cb.change && cb.change(e)) return;
-      if (t.matches('[data-bkexam]')) {
-        this.examId = t.value;
-        const ex = t.value ? Store.get('exams', t.value) : null;
-        if (ex) { this.sel = Banks.examGks(ex, this.gkMats(this.dataMats())); if (!this.sel.size) toast('이 시험 범위에 올린 제목+동반의어가 없어요.'); }
-        cb.refresh();
-      } else if (t.matches('[data-ntsm]')) {
-        const d = this.dataMats().find(y => y.m.id === t.dataset.ntsm);
+      if (t.matches('[data-ntsm]')) {
+        const d = this.pdm().find(y => y.m.id === t.dataset.ntsm);
         if (d) d.ps.forEach(p => { const k = d.m.id + '|' + p.num; if (t.checked) this.sel.add(k); else this.sel.delete(k); });
         cb.refresh();
       } else if (t.matches('[data-bp-duplex]')) {
@@ -392,8 +391,8 @@ const Notes = {
      ========================================================= */
   openPrint() {
     const K = Prints.kit;
-    const dm = this.dataMats();
-    if (!dm.length) { toast('인쇄할 제목+동반의어가 없습니다. 먼저 파일을 올리세요.'); return; }
+    const dm = this.pdm();
+    if (!dm.length) { toast(`이 ${Banks.gWord(Banks.grp(this.matId))}에 올린 제목+동반의어가 없습니다. 먼저 파일을 올리세요.`); return; }
     this.loadSet(); this.prepSel(dm);
     K.ensureAssets(); this.ensureCss();
     const dxHint = () => this.set.duplex ? '한 부가 홀수 쪽이면 끝에 빈 면을 넣어 다음 부가 늘 새 종이에서 시작해요.' : '단면 프린터용: 빈 면 없이 차례대로 인쇄해요.';
@@ -418,7 +417,7 @@ const Notes = {
         let common = null;
         const refresh = () => {
           const box = $('[data-ntsel]', b), top = box.scrollTop;
-          box.innerHTML = this.selHtml(this.dataMats()); box.scrollTop = top;
+          box.innerHTML = this.selHtml(this.pdm()); box.scrollTop = top;
           common.syncIndet(); upd();
         };
         common = this.bindCommon(b, md, { refresh, upd, dxHint, print: () => this.doPrint(b) });
@@ -681,8 +680,8 @@ const Notes = {
   },
   openTest() {
     const K = Prints.kit;
-    const dm = this.dataMats();
-    if (!dm.length) { toast('단어 시험을 낼 제목+동반의어가 없습니다. 먼저 파일을 올리세요.'); return; }
+    const dm = this.pdm();
+    if (!dm.length) { toast(`이 ${Banks.gWord(Banks.grp(this.matId))}에 올린 제목+동반의어가 없습니다. 먼저 파일을 올리세요.`); return; }
     if (typeof Vocas === 'undefined' || !Vocas.kit) { toast('단어 출제 양식을 불러오지 못했습니다.'); return; }
     this.loadSet(); this.prepSel(dm);
     this.wt.n = '';   // 열 때마다 문항 수는 '전체'부터
@@ -720,7 +719,7 @@ const Notes = {
         const upd = debounce(() => this.testPrev(b, md), 200);
         let common = null;
         const refresh = () => {
-          const d = this.dataMats();
+          const d = this.pdm();
           const box = $('[data-ntsel]', b), top = box.scrollTop;
           box.innerHTML = this.selHtml(d, cnt); box.scrollTop = top;
           $('[data-ntwts]', b).innerHTML = this.wtypesHtml(d);
