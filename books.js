@@ -254,9 +254,11 @@ const Books = {
     if (this.view === 'book') this.renderBooks(main); else this.renderStudents(main);
   },
 
-  headHtml() {
+  // nStu = 학생별 탭 숫자 (화면에 보이는 학생 수 · 안 주면 여기서 셈)
+  headHtml(nStu) {
+    if (nStu == null) nStu = this.stuData().shownN;
     return `<div class="page-head"><h1>교재</h1><button class="btn primary" data-a="add">+ 교재 등록</button>${this.view === 'student' ? '<button type="button" class="btn sm" data-a="cfg" title="반마다 교재를 관리하지 않는 영역(독해·문법·듣기·단어)을 고릅니다">⚙ 설정</button>' : ''}</div>
-      <div class="tabs"><button data-view="student" class="${this.view === 'student' ? 'active' : ''}">학생별</button><button data-view="book" class="${this.view === 'book' ? 'active' : ''}">교재별<span class="cnt">${NP.genMats().length}</span></button></div>`;
+      <div class="tabs"><button data-view="student" class="${this.view === 'student' ? 'active' : ''}">학생별<span class="cnt">${nStu}</span></button><button data-view="book" class="${this.view === 'book' ? 'active' : ''}">교재별<span class="cnt">${NP.genMats().length}</span></button></div>`;
   },
 
   // 검색칸 입력 → 다시 그리고 커서 유지
@@ -272,7 +274,8 @@ const Books = {
   },
 
   /* ---------- 학생별 ---------- */
-  renderStudents(main) {
+  // 학생별 표에 나올 학생 (학생별 화면 · 탭 숫자가 같이 씀) → { all, list, grps, shownN }
+  stuData() {
     const q = this.q.trim().toLowerCase(), bq = this.bq.trim().toLowerCase();
     const all = Store.all('students');
     const list = all.filter(s => this.st === 'all' || Students.tabOf(s) === this.st)
@@ -285,15 +288,16 @@ const Books = {
         const ing = this.ingOf(s.id);
         return this.flt === 'none' ? !ing.length : ing.some(r => this.over(r));
       });
-    const clsList = Classes.sorted(Store.all('classes').filter(c => c.active !== false));
     // ⚙ 설정에서 네 영역을 모두 끈 반은 전체 반 보기에서 숨김 (반 선택에서 직접 고르면 보임)
     const grps = this.groupByClass(list, this.cls).filter(g => this.cls || !(g.c && this.isHiddenCls(g.c.id)));
     const shownN = grps.reduce((n, g) => n + g.list.length, 0);
+    return { all, list, grps, shownN };
+  },
+  renderStudents(main) {
+    const { all, list, grps, shownN } = this.stuData();
     // 제목줄 + 학생별·교재별 탭을 st-stick 한 덩어리로 묶어 스크롤해도 위에 고정 (학생 목록과 같은 방식 · 2026-12-15)
-    let h = `<div class="page-narrow"><div class="st-stick" data-ststick>${this.headHtml()}</div>
-      <div class="toolbar">
-        <span class="muted small">${shownN}명</span>
-      </div>`;
+    // 인원수는 학생별 탭 숫자로 (교재별 탭과 같은 모양 · 2026-12-15, 아래 따로 있던 'N명' 줄은 없앰)
+    let h = `<div class="page-narrow"><div class="st-stick" data-ststick>${this.headHtml(shownN)}</div>`;
     if (!shownN) {
       h += `<div class="panel"><div class="empty">${list.length ? '설정에서 숨긴 반의 학생만 있습니다. (반 선택에서 그 반을 고르면 보입니다)' : all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다.'}</div></div>`;
     } else {
