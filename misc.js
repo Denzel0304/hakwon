@@ -75,7 +75,7 @@ const Counsels = {
       const s = Store.get('students', c.studentId);
       return (s && s.name.includes(q)) || String(c.content || '').includes(q);
     }).sort((a, b) => ko(b.date, a.date) || ko(b.createdAt, a.createdAt));
-    let h = `<div class="page-head"><h1>상담</h1><button class="btn primary" data-a="add">+ 상담 기록</button>
+    let h = `<div class="page-head"><h1>상담 기록</h1><button class="btn primary" data-a="add">+ 상담 기록</button>
       <button class="btn sm pdf" data-a="pdf" ${Store.all('counsels').length ? '' : 'disabled'} title="기간·대상을 골라 상담 기록을 A4 세로로 인쇄 · PDF 저장">PDF 저장</button></div>
       <div class="toolbar"><input type="search" data-q value="${esc(this.q)}" placeholder="학생 이름이나 상담 내용 검색" style="width:280px">
         <input type="date" data-from value="${esc(this.from)}"> ~ <input type="date" data-to value="${esc(this.to)}">
