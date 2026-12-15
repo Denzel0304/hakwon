@@ -153,7 +153,7 @@ const Students = {
       if (this._stRO) { this._stRO.disconnect(); this._stRO = null; }
       const stick = $('[data-ststick]', main);
       if (stick) {
-        const setH = () => main.style.setProperty('--st-h', stick.offsetHeight + 'px');
+        const setH = () => { if (stick.isConnected) main.style.setProperty('--st-h', stick.offsetHeight + 'px'); };   // 다른 화면으로 바뀌어 떨어져 나간 덩어리는 무시 (학생 ↔ 교재가 --st-h 를 같이 씀)
         setH();
         if (window.ResizeObserver) { this._stRO = new ResizeObserver(setH); this._stRO.observe(stick); }
       }

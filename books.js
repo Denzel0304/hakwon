@@ -289,14 +289,15 @@ const Books = {
     // ⚙ 설정에서 네 영역을 모두 끈 반은 전체 반 보기에서 숨김 (반 선택에서 직접 고르면 보임)
     const grps = this.groupByClass(list, this.cls).filter(g => this.cls || !(g.c && this.isHiddenCls(g.c.id)));
     const shownN = grps.reduce((n, g) => n + g.list.length, 0);
-    let h = `<div class="page-narrow">${this.headHtml()}
+    // 제목줄 + 학생별·교재별 탭을 st-stick 한 덩어리로 묶어 스크롤해도 위에 고정 (학생 목록과 같은 방식 · 2026-12-15)
+    let h = `<div class="page-narrow"><div class="st-stick" data-ststick>${this.headHtml()}</div>
       <div class="toolbar">
         <span class="muted small">${shownN}명</span>
       </div>`;
     if (!shownN) {
       h += `<div class="panel"><div class="empty">${list.length ? '설정에서 숨긴 반의 학생만 있습니다. (반 선택에서 그 반을 고르면 보입니다)' : all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다.'}</div></div>`;
     } else {
-      h += `<div class="tbl-wrap"><table class="tbl compact bk-tbl"><thead><tr><th>이름</th><th>수강반</th>${BOOK_CATS.map(c => `<th>${this.catTag(c)}</th>`).join('')}<th class="num">끝낸 교재</th></tr></thead><tbody>`;
+      h += `<div class="tbl-wrap st-tbl"><table class="tbl compact bk-tbl"><thead><tr><th>이름</th><th>수강반</th>${BOOK_CATS.map(c => `<th>${this.catTag(c)}</th>`).join('')}<th class="num">끝낸 교재</th></tr></thead><tbody>`;
       grps.forEach(g => {
       h += `<tr class="bk-grp"><td colspan="7">${g.c ? `${Classes.dot(g.c)}<b>${esc(g.c.name)}</b>${g.c.active === false ? ' <span class="badge gray">종료</span>' : ''}` : '<b>수강 중인 반 없음</b>'} <span class="small muted">${g.list.length}명</span></td></tr>`;
       g.list.forEach(s => {
@@ -319,6 +320,16 @@ const Books = {
     }
     h += '</div>';
     main.innerHTML = h;
+    // 고정된 윗부분 높이를 --st-h 로 넘겨 표 열 제목(이름·수강반·독해 …)이 바로 그 아래에 붙어 고정되게 한다 (창 폭이 바뀌어도 따라감)
+    {
+      if (this._stRO) { this._stRO.disconnect(); this._stRO = null; }
+      const stick = $('[data-ststick]', main);
+      if (stick) {
+        const setH = () => { if (stick.isConnected) main.style.setProperty('--st-h', stick.offsetHeight + 'px'); };   // 다른 화면으로 바뀌어 떨어져 나간 덩어리는 무시 (학생 ↔ 교재가 --st-h 를 같이 씀)
+        setH();
+        if (window.ResizeObserver) { this._stRO = new ResizeObserver(setH); this._stRO.observe(stick); }
+      }
+    }
     main.onclick = (e) => {
       if (this.commonClick(e)) return;
       const ad = e.target.closest('[data-add]');
