@@ -46,7 +46,7 @@ const MockTest = {
   counts: null,           // 지금 화면의 틀 (저장 전)
   ratio: 0.3,
   skipUsed: true,
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   fixed: null,            // 다시 인쇄 중인 기록 세트 { id, keys } — 있으면 새로 뽑지 않음
   _tok: 0,
   _last: null,            // 마지막 배정 결과

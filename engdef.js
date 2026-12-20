@@ -31,7 +31,7 @@ const EngDef = {
   wbank: false,           // 5단계 보기 제공
   hint: false,            // 5단계 예문 해석 힌트
   withKey: true,          // 정답지 함께 인쇄
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   pr: { date: '' },
   set: null,              // { duplex } — 이 기기에 저장
   LS: 'mg77_ed_settings',
@@ -631,7 +631,7 @@ const EngDef = {
           else if (a === 'sets-none') { this.picks.clear(); re(); }
           else if (a === 'steps-all') { this.STEPS.forEach(s => this.steps.add(s[0])); re(); }
           else if (a === 'steps-none') { this.steps.clear(); re(); }
-          else if (a === 'print') this.doPrint();
+          else if (a === 'print') this.doPrint().then(ok => { if (ok) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); } });   // 2026-12-20: 인쇄하면 다음은 새로 섞음
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
@@ -717,6 +717,7 @@ const EngDef = {
     this._total = B.total;
     const secs = await this.sections(B);
     Prints.kit.printPaper(this.secPages(secs).map(p => p.html).join(''), `중등영영풀이_${todayStr()}`, Inserts.PAPER_CSS + this.PAPER_CSS);
+    return true;
   },
 
   /* ---------- 종이 CSS (삽입 종이 CSS 위에 더함 · 같은 글꼴) ---------- */

@@ -42,7 +42,7 @@ const Notes = {
   LS: 'mg77_nt_settings',
   // 단어 시험 조건
   wt: { types: new Set(['ek']), src: new Set(['ul', 'wd']), n: '', order: 'rand', cls: '', school: '' },   // n '' = 출제할 수 있는 단어 전체 · order: rand(무작위) | seq(문항 번호 순서대로 — 암기장용) · school: 시험지 '학교' 칸 (cls: 고른 반)
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   availN: 0,              // 지금 범위·유형에서 출제할 수 있는 단어 수 (문항 수 칸을 비워 두면 이만큼)
   _tok: 0,
   _cache: null,           // 학습 노트 쪽 나누기 { key, pages:[[본문]] }
@@ -727,7 +727,7 @@ const Notes = {
           common.syncIndet(); upd();
         };
         common = this.bindCommon(b, md, {
-          refresh, upd, dxHint, print: () => this.testPrint(b),
+          refresh, upd, dxHint, print: () => { if (this.testPrint(b)) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); } },   // 2026-12-20: 인쇄하면 다음은 새로 섞음
           click: (e) => {
             const t = e.target.closest('[data-ntwt]');
             if (t) { const k = t.dataset.ntwt; if (this.wt.types.has(k)) this.wt.types.delete(k); else this.wt.types.add(k); refresh(); return true; }
@@ -804,6 +804,7 @@ const Notes = {
     const tests = r.tests;
     const V = Vocas.kit;
     V.printPaper(V.fitHtml(this.testHtml(tests)), `단어시험_${tests[0].t.book}_${todayStr()}`);
+    return true;
   },
 
   /* ---------- 종이 CSS (표지+양식의 .pn-sheet 위에 더함 · 테마와 상관없이 고정) ---------- */

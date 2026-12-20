@@ -55,7 +55,7 @@ const Banks = {
   vars: new Set(['orig']),
   cnt: { mode: 'all', n: 1 },
   arr: { type: 'group', num: 'asc' },
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   pr: { date: '' },      // 학생 이름 칸은 종이에 빈 줄로 나옴 (학생이 직접 씀)
   set: null,              // { duplex, akType } — 이 기기에 저장
   _scache: null,          // 인쇄 버튼 묶음 쪽 나누기 결과 { key, ref, secs }
@@ -189,7 +189,7 @@ const Banks = {
     try { if (this.db) this.db.close(); } catch (e) { /* 이미 닫힘 */ }
     this.db = null; this.files = new Map(); this.loaded = false; this.loadP = null; this.loadErr = false;
     this.matId = ''; this.openNum = ''; this.examId = ''; this.sel.clear(); this.types.clear(); this.vars = new Set(['orig']);
-    this.cnt = { mode: 'all', n: 1 }; this.arr = { type: 'group', num: 'asc' }; this.seed = 1;
+    this.cnt = { mode: 'all', n: 1 }; this.arr = { type: 'group', num: 'asc' }; this.seed = 1 + Math.floor(Math.random() * 2147483646);
     this.pr = { date: '' }; this.set = null; this._cache = null;
     if (typeof Sync !== 'undefined') Sync.reset();      // 서버 목록 기억도 비움 (다음 로그인 때 서버에서 다시 받음)
     await new Promise(res => {
@@ -800,7 +800,7 @@ const Banks = {
           else if (a === 'bt-none') { this.types.clear(); refreshPick(); }
           else if (a === 'bp-shuffle') { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); }
           else if (a === 'bp-date-clear') { this.pr.date = ''; $('[data-bp-date]', b).value = ''; upd(); }
-          else if (a === 'bp-print') this.doPrint(b);
+          else if (a === 'bp-print') this.doPrint(b).then(ok => { if (ok) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); } });   // 2026-12-20: 인쇄하면 다음은 새로 섞음
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
@@ -1077,6 +1077,7 @@ const Banks = {
     const secs = await this.sections(items);
     const html = this.secPages(secs, '').map(p => p.html).join('');
     Prints.kit.printPaper(html, `변형문제_${todayStr()}`, Inserts.PAPER_CSS + Orders.PAPER_CSS + this.PAPER_CSS);
+    return true;
   },
 
   /* ---------- 종이 CSS (삽입·순서 종이 CSS 위에 더함 · 같은 글꼴·크기) ---------- */

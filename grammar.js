@@ -47,7 +47,7 @@ const Grammar = {
   lev: 'even',             // 늘 고르게 (2026-12-20 선택 없앰)
   cls: '',                // 출제 기록을 남길 반
   withNote: false,        // 개념정리를 문제지 앞에 붙이기
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   pr: { date: '' },
   set: null,              // { duplex } — 이 기기에 저장
   LS: 'mg77_gm_settings',
@@ -580,7 +580,7 @@ const Grammar = {
           const a = bt.dataset.gmp;
           if (a === 'reseed') { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); }
           else if (a === 'date-clear') { this.pr.date = ''; $('[data-gm-date]', b).value = ''; upd(); }
-          else if (a === 'print') this.doPrint();
+          else if (a === 'print') this.doPrint().then(ok => { if (ok) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); } });   // 2026-12-20: 인쇄하면 다음은 새로 뽑음 (반 기록이 바뀐 것도 미리보기에 바로 반영)
           else if (a === 'hist-clear') this.clearHist(b, upd);
           else if (a === 'hist-undo') this.undoHist(b, upd);
           else if (a === 'hist-gk') this.clearHistGk(b, upd, bt.dataset.gk);
@@ -786,6 +786,7 @@ const Grammar = {
     }
     Prints.kit.printPaper(html, `중등문법_${todayStr()}`, Inserts.PAPER_CSS + Banks.PAPER_CSS + this.PAPER_CSS);
     if (this.cls) { const m = Modal.top(); const h = m && $('[data-gmhist]', m.body); if (h) h.innerHTML = this.histHtml(); toast('이 반에 출제 기록을 남겼습니다'); }
+    return true;
   },
 
   /* ---------- 개념정리만 인쇄 ---------- */

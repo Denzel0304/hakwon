@@ -25,7 +25,7 @@ const VocabTest = {
   set: null,               // { duplex, answer } — 이 기기에 저장
   LS: 'mg77_vt_settings',
   wt: { types: new Set(['ek']), n: '', order: 'rand', cls: '', school: '' },
-  seed: 1,
+  seed: 1 + Math.floor(Math.random() * 2147483646),   // 2026-12-20: 앱을 켤 때마다 다른 시험지 (예전엔 1로 고정)
   availN: 0,
   _tok: 0,
 
@@ -301,7 +301,7 @@ const VocabTest = {
           common.syncIndet(); upd();
         };
         common = this.bindCommon(b, md, {
-          refresh, upd, dxHint, print: () => this.testPrint(b),
+          refresh, upd, dxHint, print: () => { if (this.testPrint(b)) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); } },   // 2026-12-20: 인쇄하면 다음은 새로 섞음
           click: (e) => {
             const a = e.target.closest('[data-nta="w-shuffle"]');
             if (a) { this.seed = (this.seed * 7919 + 104729) % 2147483647 || 1; upd(); return true; }
