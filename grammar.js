@@ -10,7 +10,7 @@
                               다른 PC와는 서버로 자동 동기화 (sync.js, 2026-12-07)
    · 내려받기 (2026-12-07): 문법 하나 = 문장 은행 + 개념정리 json / 모두 = zip 하나 → 그대로 다시 올릴 수 있음
    · 문법 하나 = 은행 + 개념정리 (gk = 문법id|학년 으로 짝을 맞춤). 둘 중 하나만 있어도 목록에 나옴
-   · 출제 (인쇄 창): 문법마다 문항 수 · 발문(반반 섞기 기본 / 옳은 것만 / 틀린 것만) · 난이도(고르게 / 기초 / 심화)
+   · 출제 (인쇄 창): 문법마다 문항 수 · 발문은 늘 반반 섞기, 난이도는 늘 고르게 (2026-12-20 선택 없앰 — 세트를 거듭 내면 결국 모두 내므로)
        · 반(고르면 인쇄할 때 그 반에 출제 기록을 자동으로 남김 — meta kind 'ghist') · 개념정리 앞에 붙이기
      한 문항 = 보기 a~e (서로 다른 상황 5개에서 한 문장씩) + 선택지 ① 1개 ~ ⑤ 5개 (정답 0개는 없음)
        정답 개수는 ①~⑤가 고르게, 한 세트 안에서 상황은 한 번만, 함정 종류(구분)는 고르게
@@ -43,8 +43,8 @@ const Grammar = {
   draft: null,            // 수정 중인 개념정리 (저장 전)
   // 인쇄 창 — 앱을 켜 둔 동안 기억
   picks: {},              // { gk: 문항 수 }
-  stem: 'mix',
-  lev: 'even',
+  stem: 'mix',            // 늘 반반 섞기 (2026-12-20 선택 없앰)
+  lev: 'even',             // 늘 고르게 (2026-12-20 선택 없앰)
   cls: '',                // 출제 기록을 남길 반
   withNote: false,        // 개념정리를 문제지 앞에 붙이기
   seed: 1,
@@ -546,16 +546,11 @@ const Grammar = {
     Object.keys(this.picks).forEach(gk => { if (!L.some(x => x.gk === gk)) delete this.picks[gk]; });
     if (!Object.values(this.picks).some(n => n > 0)) { const x = L.find(y => y.gk === this.gk) || L[0]; this.picks[x.gk] = Math.min(25, this.maxQ(x.bank)); }
     if (this.cls && !Store.get('classes', this.cls)) this.cls = '';
-    const radio = (name, val, cur, label) => `<label class="chk"><input type="radio" name="${name}" value="${val}" ${cur === val ? 'checked' : ''}>${label}</label>`;
     const classes = Classes.sorted(Store.all('classes').filter(c => c.active !== false));
     const body = `<div class="pr-wrap wx-pw">
       <aside class="panel pr-side wx-pside">
         <div class="pr-sec"><h2>문법 · 문항 수</h2><div data-gmpk>${this.picksHtml(L)}</div>
-          <p class="pr-hint">문법마다 낼 문항 수예요. 한 문항에 상황 5개를 쓰고 한 세트 안에서 상황은 한 번만 쓰므로, 문법마다 최대 문항 수가 있어요. 여러 문법을 고르면 문법 순서대로 이어서 나와요.</p></div>
-        <div class="pr-sec"><h2>발문</h2><div class="pr-nm-mode" role="radiogroup" aria-label="발문" style="flex-wrap:wrap">${this.STEMS.map(([v, nm]) => radio('gm-stem', v, this.stem, nm)).join('')}</div>
-          <p class="pr-hint">반반 섞기 = '옳은 것의 개수'와 '틀린 것의 개수'를 반씩 섞어 문제를 끝까지 읽게 해요.</p></div>
-        <div class="pr-sec"><h2>난이도</h2><div class="pr-nm-mode" role="radiogroup" aria-label="난이도" style="flex-wrap:wrap">${this.LEV.map(([v, nm]) => radio('gm-lev', v, this.lev, nm)).join('')}</div>
-          <p class="pr-hint">보기마다 붙은 하·중·상을 보고 골라요. 정답 개수는 ①~⑤가 고르게 나와요.</p></div>
+          <p class="pr-hint">문법마다 낼 문항 수예요. 한 문항에 상황 5개를 쓰고 한 세트 안에서 상황은 한 번만 쓰므로, 문법마다 최대 문항 수가 있어요. 여러 문법을 고르면 문법 순서대로 이어서 나와요. 발문은 '옳은 것의 개수'와 '틀린 것의 개수'를 반씩 섞고, 정답 개수는 ①~⑤가 고르게 나와요.</p></div>
         <div class="pr-sec"><h2>반 (출제 기록)</h2>
           <select data-gmcls style="width:100%"><option value="">반 선택 안 함 (기록 안 함)</option>${classes.map(c => `<option value="${c.id}" ${this.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
           <div class="small soft" data-gmhist style="margin-top:6px">${this.histHtml()}</div>
@@ -603,8 +598,6 @@ const Grammar = {
             this.picks[x.gk] = t.checked ? Math.min(25, this.maxQ(x.bank)) : 0;
             $('[data-gmpk]', b).innerHTML = this.picksHtml(L); upd();
           } else if (t.matches('[data-gmn]')) { $('[data-gmpk]', b).innerHTML = this.picksHtml(L); }
-          else if (t.matches('[name="gm-stem"]')) { this.stem = t.value; upd(); }
-          else if (t.matches('[name="gm-lev"]')) { this.lev = t.value; upd(); }
           else if (t.matches('[data-gmcls]')) { this.cls = t.value; $('[data-gmhist]', b).innerHTML = this.histHtml(); upd(); }
           else if (t.matches('[data-gmnote]')) { this.withNote = t.checked; upd(); }
           else if (t.matches('[data-gm-duplex]')) { this.set.duplex = t.checked; this.saveSet(); upd(); }
