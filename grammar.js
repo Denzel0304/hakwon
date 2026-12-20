@@ -15,6 +15,9 @@
      한 문항 = 보기 a~e (서로 다른 상황 5개에서 한 문장씩) + 선택지 ① 1개 ~ ⑤ 5개 (정답 0개는 없음)
        정답 개수는 ①~⑤가 고르게, 한 세트 안에서 상황은 한 번만, 함정 종류(구분)는 고르게
        반 기록이 있으면: 그 반에 낸 적 없는 문장 → 같은 문장의 다른 형태 → 낸 적 있는 형태 순서로 고름
+       (2026-12-20) 상황을 고를 때도 반 기록을 봄: 그 반에 안 낸 문장이 남은 상황부터 → 그다음 구분 고르게
+       (2026-12-20) 반 기록: 문법마다 '약 N/5세트'(25문항 = 1세트, 5세트가 임계점 — 넘으면 표시가 바뀜) · 문법별로 지우기 · 마지막 기록 되돌리기
+                    미리보기에서 그 반에 처음 내는 보기가 80%보다 적으면 경고 (출력은 막지 않음)
        같은 조건 → 늘 같은 결과, '다시 뽑기'로 바꿈
      종이 = 변형문제 탭과 같은 2단 · 머리글(학원명·날짜·이름) · 양면 빈 면 규칙
        한 부 = (개념정리) + 문제지 + 해설지(정답 + 보기마다 O/X·해석·해설) — 묶음마다 새 종이에서 시작
@@ -29,6 +32,9 @@ const Grammar = {
   LEVW: { even: { 하: 1, 중: 1, 상: 1 }, basic: { 하: 3, 중: 2, 상: 0.25 }, adv: { 하: 0.25, 중: 2, 상: 3 } },
   STEMS: [['mix', '반반 섞기'], ['ok', '옳은 것의 개수만'], ['ng', '틀린 것의 개수만']],
   BOX_KINDS: ['팁', '주의', '비교'],
+  SET_Q: 25,             // 반 기록에서 '세트'로 셀 때 1세트 = 25문항 (2026-12-20)
+  SET_LIMIT: 5,          // 한 반 × 문법 하나의 임계점: 5세트 (상황 180개 은행 기준, 넘으면 본 문장이 많이 섞임)
+  FRESH_WARN: 0.8,       // 미리보기 경고: 그 반에 처음 내는 보기가 80% 미만
 
   // 화면
   gk: '',                 // 보고 있는 문법 (문법id|학년)
@@ -491,6 +497,7 @@ const Grammar = {
     const usedF = new Set(), usedS = new Set();
     this.hist(this.cls).forEach(h => (h.ids || []).forEach(id => { usedF.add(id); usedS.add(id.slice(0, -1)); }));
     const W = this.LEVW[this.lev] || this.LEVW.even;
+    const stale = (s) => s.sentences.some(se => !usedS.has(se.id)) ? 0 : 1;   // 0 = 그 반에 안 낸 문장이 남음 (반을 안 고르면 모두 0 → 예전과 같은 결과)
     const out = [];
     let qi = 0;
     ch.forEach(c => {
@@ -501,12 +508,12 @@ const Grammar = {
         const ans = answers[qi], stem = stems[qi];
         const nOk = stem === 'ok' ? ans : 5 - ans;
         const oks = shuf([...Array(5)].map((_, i) => i < nOk));
-        // 상황 5개: 이 세트에서 안 쓴 것, 구분(함정 종류)은 덜 쓴 것부터, 한 문항 안에서는 다른 구분 우선
+        // 상황 5개: 이 세트에서 안 쓴 것, 그 반에 안 낸 문장이 남은 상황 먼저(2026-12-20), 구분(함정 종류)은 덜 쓴 것부터, 한 문항 안에서는 다른 구분 우선
         const pickSits = [];
         const inQ = {};
         for (let k = 0; k < 5; k++) {
           const cand = sits.filter(s => !usedSit.has(s.id));
-          cand.sort((a, b) => ((inQ[a.trap] || 0) - (inQ[b.trap] || 0)) || ((trapUse[a.trap] || 0) - (trapUse[b.trap] || 0)));
+          cand.sort((a, b) => (stale(a) - stale(b)) || ((inQ[a.trap] || 0) - (inQ[b.trap] || 0)) || ((trapUse[a.trap] || 0) - (trapUse[b.trap] || 0)));
           const s = cand[0]; if (!s) break;
           usedSit.add(s.id); pickSits.push(s);
           inQ[s.trap] = (inQ[s.trap] || 0) + 1; trapUse[s.trap] = (trapUse[s.trap] || 0) + 1;
@@ -552,7 +559,7 @@ const Grammar = {
         <div class="pr-sec"><h2>반 (출제 기록)</h2>
           <select data-gmcls style="width:100%"><option value="">반 선택 안 함 (기록 안 함)</option>${classes.map(c => `<option value="${c.id}" ${this.cls === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
           <div class="small soft" data-gmhist style="margin-top:6px">${this.histHtml()}</div>
-          <p class="pr-hint">반을 고르면 그 반에 낸 적 없는 문장부터 골라요. 인쇄할 때 그 반에 자동으로 기록돼요.</p></div>
+          <p class="pr-hint">반을 고르면 그 반에 낸 적 없는 문장부터 골라요. 인쇄할 때 그 반에 자동으로 기록돼요. 문법마다 <b>${this.SET_LIMIT}세트(25문항 = 1세트)</b>까지가 무난하고, 넘으면 빨갛게 바뀌어요.</p></div>
         <div class="pr-sec"><h2>개념정리</h2>
           <label class="chk pr-chk"><input type="checkbox" data-gmnote ${this.withNote ? 'checked' : ''}>문제지 앞에 개념정리 붙이기</label>
           <p class="pr-hint">고른 문법의 개념정리(고친 내용)를 문제지 앞에 넣어요. 개념정리만 인쇄하려면 문법 화면의 “인쇄”를 쓰세요.</p></div>
@@ -580,6 +587,8 @@ const Grammar = {
           else if (a === 'date-clear') { this.pr.date = ''; $('[data-gm-date]', b).value = ''; upd(); }
           else if (a === 'print') this.doPrint();
           else if (a === 'hist-clear') this.clearHist(b, upd);
+          else if (a === 'hist-undo') this.undoHist(b, upd);
+          else if (a === 'hist-gk') this.clearHistGk(b, upd, bt.dataset.gk);
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
@@ -613,17 +622,54 @@ const Grammar = {
         <span class="gm-pkn"><input type="number" data-gmn="${esc(x.gk)}" min="1" max="${mx}" value="${n || ''}" ${n > 0 ? '' : 'disabled'} aria-label="문항 수">문항 <small class="soft">/ 최대 ${mx}</small></span></div>`;
     }).join('');
   },
+  // 형태 id → 문법 gk 판별용 머리 ('perception-verb|중2' → 'perception-verb:m2:')
+  idPre(gk) { const [id, gr] = gk.split('|'); return `${id}:m${String(gr || '').replace(/\D/g, '')}:`; },
+  // 이 반의 문법별 출제량 → [{ gk, label, q(문항), sets(세트 환산), full(임계점 넘음) }] (2026-12-20)
+  histByGk(hs) {
+    const L = this.list(), m = new Map();
+    hs.forEach(h => (h.gks || []).forEach(gk => { if (!m.has(gk)) m.set(gk, 0); m.set(gk, m.get(gk) + (h.ids || []).filter(id => id.startsWith(this.idPre(gk))).length); }));
+    return [...m.entries()].filter(([, n]) => n > 0).map(([gk, n]) => {
+      const x = L.find(y => y.gk === gk), q = Math.round(n / 5), sets = q / this.SET_Q;
+      return { gk, label: x ? this.label(x) : gk.replace('|', ' · '), q, sets, full: sets >= this.SET_LIMIT };
+    });
+  },
   histHtml() {
     if (!this.cls) return '';
     const hs = this.hist(this.cls);
     if (!hs.length) return '이 반에는 아직 출제 기록이 없어요.';
     const n = new Set([].concat(...hs.map(h => h.ids || []))).size;
-    return `이 반 출제 기록 ${hs.length}회 · 보기 ${n}개 (최근 ${esc(fmtDate(String(hs[0].at).slice(0, 10), false))}) <button type="button" class="btn sm ghost danger" data-gmp="hist-clear">기록 지우기</button>`;
+    const rows = this.histByGk(hs).map(g => `<div class="gm-hrow${g.full ? ' full' : ''}" title="25문항 = 1세트로 셈. ${this.SET_LIMIT}세트가 넘으면 학생이 본 문장이 많이 섞여요">
+        <span class="gm-hname">${esc(g.label)}</span>
+        <span class="gm-hset">${g.full ? '● ' : ''}약 ${g.sets.toFixed(1)}/${this.SET_LIMIT}세트${g.full ? ' · 다 참' : ''}</span>
+        <button type="button" class="btn sm ghost danger" data-gmp="hist-gk" data-gk="${esc(g.gk)}" title="이 반에서 이 문법의 출제 기록만 지우기">지우기</button></div>`).join('');
+    return `이 반 출제 기록 ${hs.length}회 · 보기 ${n}개 (최근 ${esc(fmtDate(String(hs[0].at).slice(0, 10), false))})
+      <div class="gm-hrows">${rows}</div>
+      <div class="gm-hbtns"><button type="button" class="btn sm ghost" data-gmp="hist-undo" title="가장 최근 인쇄 한 번의 기록만 지우기 (인쇄를 취소했을 때)">마지막 기록 되돌리기</button>
+      <button type="button" class="btn sm ghost danger" data-gmp="hist-clear">모두 지우기</button></div>`;
   },
   async clearHist(b, upd) {
     const c = Store.get('classes', this.cls), hs = this.hist(this.cls);
-    if (!hs.length || !await confirmDlg(`“${c ? c.name : ''}” 반의 중등 문법문제 출제 기록 ${hs.length}회를 모두 지울까요?\n(다음 출제 때 이미 낸 문장도 다시 나올 수 있어요)`, '지우기', true)) return;
+    if (!hs.length || !await confirmDlg(`“${c ? c.name : ''}” 반의 중등 문법문제 출제 기록 ${hs.length}회를 모두 지울까요? (모든 문법)\n(다음 출제 때 이미 낸 문장도 다시 나올 수 있어요)`, '지우기', true)) return;
     hs.forEach(h => Store.del('meta', h.id));
+    $('[data-gmhist]', b).innerHTML = this.histHtml(); upd();
+  },
+  // 2026-12-20: 마지막 인쇄 한 번의 기록만 지움
+  async undoHist(b, upd) {
+    const c = Store.get('classes', this.cls), h = this.hist(this.cls)[0];
+    if (!h || !await confirmDlg(`“${c ? c.name : ''}” 반의 마지막 출제 기록을 지울까요?\n(${fmtDate(String(h.at).slice(0, 10), false)} · ${h.n || Math.round((h.ids || []).length / 5)}문항)`, '되돌리기', true)) return;
+    Store.del('meta', h.id);
+    $('[data-gmhist]', b).innerHTML = this.histHtml(); upd();
+  },
+  // 2026-12-20: 이 반에서 문법 하나의 기록만 지움 (다른 문법과 함께 낸 기록은 그 문법 보기만 빼고 남김)
+  async clearHistGk(b, upd, gk) {
+    const c = Store.get('classes', this.cls), g = this.histByGk(this.hist(this.cls)).find(x => x.gk === gk);
+    if (!g || !await confirmDlg(`“${c ? c.name : ''}” 반의 “${g.label}” 출제 기록(약 ${g.q}문항)을 지울까요?\n(다른 문법 기록은 그대로 남아요)`, '지우기', true)) return;
+    const pre = this.idPre(gk);
+    this.hist(this.cls).filter(h => (h.gks || []).includes(gk)).forEach(h => {
+      const ids = (h.ids || []).filter(id => !id.startsWith(pre)), gks = (h.gks || []).filter(x => x !== gk);
+      if (!ids.length || !gks.length) Store.del('meta', h.id);
+      else Store.put('meta', Object.assign({}, h, { ids, gks, n: Math.round(ids.length / 5) }));
+    });
     $('[data-gmhist]', b).innerHTML = this.histHtml(); upd();
   },
 
@@ -717,6 +763,8 @@ const Grammar = {
     const lv = { 하: 0, 중: 0, 상: 0 }; qs.forEach(q => q.items.forEach(it => { lv[it.f.level]++; }));
     const fresh = this.cls ? (() => { const used = new Set([].concat(...this.hist(this.cls).map(h => h.ids || []))); return qs.reduce((n, q) => n + q.items.filter(it => !used.has(it.f.id)).length, 0); })() : null;
     sm.textContent = `${qs.length}문항 · 보기 하 ${lv.하} · 중 ${lv.중} · 상 ${lv.상}` + secs.map(s => ` · ${s.cap} ${s.pages.length}쪽`).join('') + (fresh != null ? ` · 이 반에 처음 내는 보기 ${fresh}/${qs.length * 5}` : '');
+    if (fresh != null && fresh < qs.length * 5 * this.FRESH_WARN)          // 2026-12-20: 처음 내는 보기가 80% 미만이면 경고 (출력은 그대로)
+      sm.insertAdjacentHTML('beforeend', `<span class="gm-fwarn">⚠ 이 반에 처음 내는 보기가 ${Math.round(fresh / (qs.length * 5) * 100)}%예요 — 학생이 본 문장이 많이 섞여요. 반 기록을 확인하세요.</span>`);
   },
   showPages(pv, pages) {
     const K = Prints.kit, s = 0.36;
@@ -891,6 +939,13 @@ const Grammar = {
 .gm-pk { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .gm-pkn { display: flex; gap: 4px; align-items: center; margin-left: 22px; font-size: 13px; }
 .gm-pkn input { width: 60px; }
+.gm-fwarn { display: block; margin-top: 4px; color: #B3261E; font-weight: 600; }
+.gm-hrows { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.gm-hrow { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; background: var(--ok-soft, #E3F2E6); }
+.gm-hrow.full { background: #FCE4E2; color: #B3261E; }
+.gm-hname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-hset { font-weight: 600; white-space: nowrap; }
+.gm-hbtns { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
 `;
   document.head.appendChild(st);
 })();
