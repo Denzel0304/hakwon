@@ -161,6 +161,29 @@ const App = {
   },
 };
 
+/* ---------- 고정 머리 높이 (2026-12-21) ----------
+   화면 윗부분 고정 덩어리([data-ststick])의 높이를 --st-h 로 넣어, 표 열 제목(st-tbl)이 그 바로 아래에 붙어 고정되게 한다.
+   화면을 새로 그릴 때(#main 내용이 바뀔 때)마다 덩어리를 다시 찾고, 창 폭이 바뀌어 줄이 접혀도 따라간다 */
+const StickHead = {
+  _ro: null, _el: null,
+  init() {
+    const main = $('#main');
+    if (!main || !window.MutationObserver) return;
+    new MutationObserver(() => this.sync(main)).observe(main, { childList: true });
+  },
+  sync(main) {
+    const el = $('[data-ststick]', main);
+    if (el === this._el) return;
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    this._el = el;
+    if (!el) return;
+    const setH = () => { if (el.isConnected) main.style.setProperty('--st-h', el.offsetHeight + 'px'); };
+    setH();
+    if (window.ResizeObserver) { this._ro = new ResizeObserver(setH); this._ro.observe(el); }
+  },
+};
+StickHead.init();
+
 /* =========================================================
    접속 알림 (PC 전용 · 사이트를 열거나 새로고침할 때마다, 서버 내용을 처음 받은 뒤 한 번)
    - 결석+보강 › 처리 필요(오늘까지의 결석 중 미지정·예정) 가운데, 할일 목록에서 빠진 것만 띄운다

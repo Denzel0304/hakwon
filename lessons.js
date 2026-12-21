@@ -1436,14 +1436,14 @@ const Lessons = {
     // 취소 버튼: 저장된 일지 수정 중이거나, 날짜 요약에서 들어왔을 때
     const canCancel = isEdit || !!(classId && this.ret && this.ret.date === date && this.ret.classId === classId);
 
-    let h = `<div class="page-narrow">${PL.head('lessons', `${NavBar.day(date)}${isEdit ? '<span class="badge orange">수정 중</span>' : ''}
+    let h = `<div class="page-narrow">${stickOpen()}${PL.head('lessons', `${NavBar.day(date)}${isEdit ? '<span class="badge orange">수정 중</span>' : ''}
       <span class="grow"></span>${classId && !skipped ? (isEdit ? '<button class="btn danger" data-ldel title="출석·진도·숙제·메모·할일·보강 기록을 모두 지웁니다">완전 삭제</button>' : '<button class="btn" data-skip>일지 건너뛰기</button>') + (canCancel ? '<button class="btn" data-cancel>취소</button>' : '') + '<button class="btn primary" data-save>저장</button>' : ''}`)}
       <div class="toolbar"><span style="display:inline-flex;align-items:center">${Classes.selDot(classId ? Store.get('classes', classId) : null)}<select data-cls style="min-width:260px">
         ${classId ? '' : `<option value="" selected>${allDone ? '모두 작성되었습니다' : '입력할 반을 선택하세요'}</option>`}
         ${sched.length ? `<optgroup label="${DOW[dowOf(date)]}요일 수업">${sched.map(opt).join('')}</optgroup>` : ''}
         ${editOther ? `<optgroup label="수정 중인 일지">${opt(editOther)}</optgroup>` : ''}
       </select></span><span class="small muted">${sched.length ? `이 날 정규 수업 ${sched.length}개 중 ${savedCnt}개 저장${skipCnt ? ` · ${skipCnt}개 건너뜀` : ''}` : '이 날은 정규 수업이 없습니다'}${hol ? ` · 공휴일(${esc(hol)})` : ''}</span>
-      ${!hol && leftCnt > 1 ? '<button class="btn sm ghost" data-skipall title="이 날 아직 쓰지 않은 정규 수업 일지를 모두 건너뜁니다">남은 일지 모두 건너뛰기</button>' : ''}</div>`;
+      ${!hol && leftCnt > 1 ? '<button class="btn sm ghost" data-skipall title="이 날 아직 쓰지 않은 정규 수업 일지를 모두 건너뜁니다">남은 일지 모두 건너뛰기</button>' : ''}</div>${stickClose()}`;
 
     if (!classId && hol && !allDone) {
       h += `<div class="panel"><div class="empty">공휴일(${esc(hol)})입니다. 수업이 없어 일지를 쓰지 않아도 됩니다.
@@ -2086,10 +2086,11 @@ const ProgressBook = {
     if (p.classId) this.classId = p.classId;
     if (this.classId && !act.some(c => c.id === this.classId)) this.classId = '';    // 목록에 없는 반 → 선택 안 함
     const cur = act.find(c => c.id === this.classId);
-    let h = `<div class="page-narrow">${PL.head('progress')}`;
+    let h = '<div class="page-narrow">';
+    const head = PL.head('progress');
     // 반 선택 드롭다운 (검색칸 왼쪽, 선택된 반의 색 점 표시)
     const clsSel = act.length ? `<span style="display:inline-flex;align-items:center">${Classes.selDot(cur)}<select data-pcls style="min-width:180px"><option value="" ${this.classId ? '' : 'selected'}>선택 안 함</option>${act.map(c => `<option value="${c.id}" ${c.id === this.classId ? 'selected' : ''}>${esc(c.name)}${c.active === false ? ' (종료)' : ''}</option>`).join('')}</select></span>` : '';
-    if (!act.length) { main.innerHTML = h + '<div class="panel"><div class="empty">반이 없습니다.</div></div></div>'; this.bind(main); return; }
+    if (!act.length) { main.innerHTML = h + stickWrap(head) + '<div class="panel"><div class="empty">반이 없습니다.</div></div></div>'; this.bind(main); return; }
     const q = this.q.trim();
     const todosOf = (lid) => Store.where('todos', t => t.lessonId === lid).sort((a, b) => ko(a.date, b.date) || ko(a.createdAt, b.createdAt));
     // 검색어가 있으면 진행 중인 모든 반에서 찾는다 (종료된 반 제외) · 없으면 선택한 반만
@@ -2101,10 +2102,10 @@ const ProgressBook = {
       .filter(l => (!this.from || l.date >= this.from) && (!this.to || l.date <= this.to))
       .filter(l => !q || [l.progress, l.homework, l.memo, NP.text(l), NP.genText(l), ...(l.dist || []).map(d => NP.distText(d)), ...todosOf(l.id).map(t => t.text)].some(v => String(v || '').includes(q)))
       .sort((a, b) => ko(b.date, a.date) || clsOrd(a.classId) - clsOrd(b.classId));
-    h += `<div class="toolbar">${clsSel}<input type="search" data-q value="${esc(this.q)}" placeholder="전체 반에서 진도·숙제·메모·할일 검색" style="width:260px">
+    h += stickOpen() + head + `<div class="toolbar">${clsSel}<input type="search" data-q value="${esc(this.q)}" placeholder="전체 반에서 진도·숙제·메모·할일 검색" style="width:260px">
       <input type="date" data-from value="${esc(this.from)}"> ~ <input type="date" data-to value="${esc(this.to)}">
       ${this.q || this.from || this.to ? '<button class="btn sm ghost" data-clear>조건 지우기</button>' : ''}${none ? '' : `<span class="muted small">${allCls ? '전체 반 ' : ''}${list.length}회</span>`}
-      <span class="grow" style="flex:1"></span><label class="chk"><input type="checkbox" data-npsum ${this.npOn ? 'checked' : ''}>내신 요약</label><label class="chk"><input type="checkbox" data-gpsum ${this.gpOn ? 'checked' : ''}>비내신 요약</label></div>`;
+      <span class="grow" style="flex:1"></span><label class="chk"><input type="checkbox" data-npsum ${this.npOn ? 'checked' : ''}>내신 요약</label><label class="chk"><input type="checkbox" data-gpsum ${this.gpOn ? 'checked' : ''}>비내신 요약</label></div>${stickClose()}`;
     // 내신 요약: 시험 범위 · 진도 · 수업 준비 · 배부 자료
     if (allCls && (this.npOn || this.gpOn)) h += '<p class="small muted" style="margin:0 0 10px">전체 반 검색 중에는 내신·비내신 요약을 숨깁니다 (검색어를 지우면 다시 보입니다).</p>';
     if (!allCls && this.classId && (this.npOn || this.gpOn)) h += `<div class="np-guide"><b>색 안내</b>${NP.legendHtml(this.npOn, false)}<span class="small muted">실선 = 수업일지로 기록 · 점선 = 수업 없이 직접 처리</span></div>`;
@@ -2118,7 +2119,7 @@ const ProgressBook = {
       h += '<p class="small muted" style="margin:6px 0 14px">진도 칸을 누르면 수업 없이 직접 처리합니다 — 번호는 완료 ↔ 빈칸, 과는 빈칸 → 진행 중 → 완료 → 빈칸 (수업일지로 기록된 칸은 그 날 일지에서 고칩니다). 수업 준비는 교재 기준이라 모든 반에 같이 표시됩니다.</p>';
     }
     if (this.gpOn && !allCls && this.classId) h += NP.genSummaryHtml(this.classId) + '<p class="small muted" style="margin:6px 0 14px">과·강 칸을 누르면 수업 없이 직접 처리합니다 — 빈칸 → 진행 중 → 완료 → 빈칸 (수업일지로 완결된 칸은 그 날 일지에서 고칩니다).</p>';
-    h += list.length ? `<div class="tbl-wrap"><table class="tbl compact" style="table-layout:fixed;min-width:${allCls ? 880 : 760}px"><colgroup><col style="width:100px">${allCls ? '<col style="width:120px">' : ''}<col style="width:120px"><col><col><col><col></colgroup><thead><tr><th>날짜</th>${allCls ? '<th>반</th>' : ''}<th>출석</th><th>진도</th><th>숙제</th><th>메모</th><th>할일</th></tr></thead><tbody>${list.map(l => {
+    h += list.length ? `<div class="tbl-wrap st-tbl st-fit"><table class="tbl compact" style="table-layout:fixed;min-width:${allCls ? 880 : 760}px"><colgroup><col style="width:100px">${allCls ? '<col style="width:120px">' : ''}<col style="width:120px"><col><col><col><col></colgroup><thead><tr><th>날짜</th>${allCls ? '<th>반</th>' : ''}<th>출석</th><th>진도</th><th>숙제</th><th>메모</th><th>할일</th></tr></thead><tbody>${list.map(l => {
       const v = Object.values(l.att || {});
       const n = (k) => v.filter(x => x === k).length;
       const att = v.length ? `출${n('P')}${n('L') ? ' 지' + n('L') : ''}${n('A') ? ' <span style="color:var(--danger)">결' + n('A') + '</span>' : ''}${n('E') ? ' 조' + n('E') : ''}${n('M') ? ' 보' + n('M') : ''}` : '<span class="muted">-</span>';
@@ -2278,13 +2279,13 @@ const ProgressSum = {
     if (this.classId && !all.some(o => o.c.id === this.classId)) this.classId = '';
     const list = this.classId ? all.filter(o => o.c.id === this.classId) : all;
     const isNow = r.from <= today && today <= r.to;
-    let h = `<div class="page-narrow">${PL.head('psum')}
+    let h = `<div class="page-narrow">${stickOpen()}${PL.head('psum')}
       <div class="toolbar ps-bar">
         <span class="ps-seg"><button type="button" data-psmode="month" class="${this.mode === 'month' ? 'on' : ''}">월</button><button type="button" data-psmode="week" class="${this.mode === 'week' ? 'on' : ''}">주</button></span>
         ${this.navHtml(r, isNow)}
         <span style="display:inline-flex;align-items:center">${Classes.selDot(this.classId ? Store.get('classes', this.classId) : null)}<select data-pscls style="min-width:160px"><option value="">전체 반 (${all.length})</option>${all.map(o => `<option value="${o.c.id}" ${o.c.id === this.classId ? 'selected' : ''}>${esc(o.c.name)}${o.c.active === false ? ' (종료)' : ''}</option>`).join('')}</select></span>
         <button type="button" class="btn sm pdf" data-pspdf title="화면에 보이는 기간·반의 진도 요약을 A4 가로로 인쇄 · PDF 저장" ${list.length ? '' : 'disabled'}>PDF 저장</button>
-      </div>
+      </div>${stickClose()}
       <p class="small muted" style="margin:0 0 12px">수업일지에 적은 진도를 반별·회차별로 모았습니다. 내신 진도는 학교·학년별로 나누고, 비내신은 독해·문법 교재만 넣습니다. 카드를 누르면 그 날 수업일지를 고칩니다.</p>`;
     if (!act.length) h += '<div class="panel"><div class="empty">반이 없습니다.</div></div>';
     else if (!list.length) h += '<div class="panel"><div class="empty">이 기간에 보여줄 반이 없습니다.</div></div>';
@@ -3190,9 +3191,9 @@ const Makeups = {
     const cnt = { pre: groups.length, open: 0, done: 0 };
     past.forEach(o => { if (mkDone(o.status)) cnt.done++; else cnt.open++; });
     const q = this.q.trim();
-    let h = `<div class="page-head"><h1>결석+보강</h1><button class="btn primary" data-absadd>+ 결석 예정 등록</button></div>
+    let h = `${stickOpen()}<div class="page-head"><h1>결석+보강</h1><button class="btn primary" data-absadd>+ 결석 예정 등록</button></div>
       <div class="tabs">${[['pre', '결석 예정'], ['open', '처리 필요'], ['done', '완료']].map(([k, t]) => `<button data-tab="${k}" class="${this.tab === k ? 'active' : ''}">${t}<span class="cnt">${cnt[k]}</span></button>`).join('')}</div>
-      <div class="toolbar"><input type="search" data-q placeholder="학생 이름, 반 이름 검색" value="${esc(this.q)}" style="width:260px"></div>`;
+      <div class="toolbar"><input type="search" data-q placeholder="학생 이름, 반 이름 검색" value="${esc(this.q)}" style="width:260px"></div>${stickClose()}`;
     let list = [];
     if (this.tab === 'pre') {
       h += this.preHtml(groups.filter(g => !q || g.s.name.includes(q) || g.items.some(o => o.c && o.c.name.includes(q))));

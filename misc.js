@@ -75,12 +75,12 @@ const Counsels = {
       const s = Store.get('students', c.studentId);
       return (s && s.name.includes(q)) || String(c.content || '').includes(q);
     }).sort((a, b) => ko(b.date, a.date) || ko(b.createdAt, a.createdAt));
-    let h = `<div class="page-head"><h1>상담 기록</h1><button class="btn primary" data-a="add">+ 상담 기록</button>
+    let h = `${stickOpen()}<div class="page-head"><h1>상담 기록</h1><button class="btn primary" data-a="add">+ 상담 기록</button>
       <button class="btn sm pdf" data-a="pdf" ${Store.all('counsels').length ? '' : 'disabled'} title="기간·대상을 골라 상담 기록을 A4 세로로 인쇄 · PDF 저장">PDF 저장</button></div>
       <div class="toolbar"><input type="search" data-q value="${esc(this.q)}" placeholder="학생 이름이나 상담 내용 검색" style="width:280px">
         <input type="date" data-from value="${esc(this.from)}"> ~ <input type="date" data-to value="${esc(this.to)}">
         ${this.from || this.to || this.q ? '<button class="btn sm ghost" data-a="clear">조건 지우기</button>' : ''}
-        <span class="muted small">${list.length}건</span></div>`;
+        <span class="muted small">${list.length}건</span></div>${stickClose()}`;
     // 월별로 묶어 보여 줌 (검색·기간 조건이 있으면 모든 달을 펼침) · 상담 내용은 3줄까지만, '더 보기'로 펼침
     h += list.length ? '<div class="panel co-wrap">' + this.listHtml(list, { scope: 'page', q, name: true, attr: 'data-id', small: true, all: !!(q || this.from || this.to) }) + '</div>'
       : `<div class="panel"><div class="empty">${Store.all('counsels').length ? '조건에 맞는 상담이 없습니다.' : '상담 기록이 없습니다.'}</div></div>`;

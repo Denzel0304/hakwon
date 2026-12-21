@@ -213,10 +213,10 @@ const WordBook = {
   render(main) {
     if (!this.month) this.month = App.selDate.slice(0, 7);
     const [Y, M] = this.month.split('-').map(Number);
-    let h = `<div class="page-narrow"><div class="page-head"><h1>단어 기록</h1>
+    let h = `<div class="page-narrow">${stickOpen()}<div class="page-head"><h1>단어 기록</h1>
       ${NavBar.month(this.month)}<button class="btn sm pdf" data-pdf title="이 달 단어 시험 기록을 A4 가로로 인쇄 · PDF 저장 (반 고르기)">PDF 저장</button><button class="btn sm" data-wxls title="반(여러 개)과 월 범위를 골라 단어 시험 기록(점수 있는 것만)을 반 × 월마다 엑셀 파일로 만들어 zip으로 받습니다 — 월간 성적표 엑셀에서 불러오기용">엑셀 추출</button><button type="button" class="btn sm" data-wcfg title="단어 시험을 보지 않는 반은 목록·PDF에서 뺍니다">⚙ 설정</button></div>`;
     const all = Classes.sorted(Store.all('classes'));
-    if (!all.length) { main.innerHTML = h + '<div class="panel"><div class="empty">반이 없습니다. 반 메뉴에서 반을 만드세요.</div></div></div>'; this.bind(main); return; }
+    if (!all.length) { main.innerHTML = h + stickClose() + '<div class="panel"><div class="empty">반이 없습니다. 반 메뉴에서 반을 만드세요.</div></div></div>'; this.bind(main); return; }
     const groups = this.build(Y, M);
     const list = this.listOf(groups);
     if (this.cls === undefined) this.cls = this.autoClass(list.map(g => g.c));
@@ -224,7 +224,7 @@ const WordBook = {
     const cur = this.cls ? Store.get('classes', this.cls) : null;
     h += `<div class="toolbar wt-bar"><span style="display:inline-flex;align-items:center">${Classes.selDot(cur)}<select data-wcls style="min-width:220px">
         <option value="" ${cur ? '' : 'selected'}>선택 안 함</option>${list.map(g => `<option value="${g.c.id}" ${g.c.id === this.cls ? 'selected' : ''}>${esc(g.c.name)}</option>`).join('')}</select></span>
-      <span class="small soft wt-help">칸을 누르면 기록합니다. 결과를 고르면 다음 시험(당일 · 다음 수업 · 다른 날)을 바로 잡을 수 있고, 결과가 없는 시험은 ‘예정’입니다. 수업 없는 날은 이름 아래 “+ 날짜”.</span></div>`;
+      <span class="small soft wt-help">칸을 누르면 기록합니다. 결과를 고르면 다음 시험(당일 · 다음 수업 · 다른 날)을 바로 잡을 수 있고, 결과가 없는 시험은 ‘예정’입니다. 수업 없는 날은 이름 아래 “+ 날짜”.</span></div>${stickClose()}`;
     if (!cur) h += `<div class="panel"><div class="empty">${list.length ? '반을 선택하세요.<div class="small muted" style="margin-top:6px">수업 시간에 열면 그 시간 반이 자동으로 선택됩니다.</div>' : '단어 시험을 보는 반이 없습니다. ⚙ 설정에서 고르세요.'}</div></div>`;
     else {
       const g = this.pick(groups, [cur.id])[0];

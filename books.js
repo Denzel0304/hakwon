@@ -297,7 +297,7 @@ const Books = {
     const { all, list, grps, shownN } = this.stuData();
     // 제목줄 + 학생별·교재별 탭을 st-stick 한 덩어리로 묶어 스크롤해도 위에 고정 (학생 목록과 같은 방식 · 2026-12-15)
     // 인원수는 학생별 탭 숫자로 (교재별 탭과 같은 모양 · 2026-12-15, 아래 따로 있던 'N명' 줄은 없앰)
-    let h = `<div class="page-narrow"><div class="st-stick" data-ststick>${this.headHtml(shownN)}</div>`;
+    let h = `<div class="page-narrow">${stickWrap(this.headHtml(shownN))}`;
     if (!shownN) {
       h += `<div class="panel"><div class="empty">${list.length ? '설정에서 숨긴 반의 학생만 있습니다. (반 선택에서 그 반을 고르면 보입니다)' : all.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다.'}</div></div>`;
     } else {
@@ -364,10 +364,10 @@ const Books = {
     const all = NP.genMats().sort((a, b) => (BOOK_CATS.indexOf(a.cat) + 1 || 9) - (BOOK_CATS.indexOf(b.cat) + 1 || 9) || ko(a.name, b.name));
     const list = all.filter(m => !this.cat || (this.cat === 'none' ? !BOOK_CAT[m.cat] : m.cat === this.cat))
       .filter(m => !bq || String(m.name || '').toLowerCase().includes(bq));
-    let h = `<div class="page-narrow">${this.headHtml()}
+    let h = `<div class="page-narrow">${stickOpen()}${this.headHtml()}
       <div class="toolbar">
         <span style="flex:1"></span><button class="btn sm" data-a="gomat">일반 교재 관리</button>
-      </div>`;
+      </div>${stickClose()}`;
     if (!list.length) {
       h += `<div class="panel"><div class="empty">${all.length ? '조건에 맞는 교재가 없습니다.' : '등록된 일반 교재가 없습니다. 시험+교재 › 일반 교재에서 먼저 등록하세요.'}</div></div>`;
     } else {

@@ -136,14 +136,14 @@ const Exams = {
     const ids = list.map(e => e.id);
     [...this.sel].forEach(id => { if (!ids.includes(id)) this.sel.delete(id); });     // 보이지 않는 항목은 선택에서 뺀다
     const cols = done ? 6 : 7;
-    let h = this.headHtml() + this.tabsHtml() + `
+    let h = stickOpen() + this.headHtml() + this.tabsHtml() + `
       <div class="toolbar">
         <select data-year><option value="">전체 연도</option>${years.map(y => `<option value="${y}" ${+this.year === y ? 'selected' : ''}>${y}년</option>`).join('')}</select>
         <select data-sem><option value="">전체 학기</option><option value="1" ${this.sem === '1' ? 'selected' : ''}>1학기</option><option value="2" ${this.sem === '2' ? 'selected' : ''}>2학기</option></select>
         <input type="search" data-q placeholder="학교, 범위, 메모 검색" value="${esc(this.q)}" style="width:240px">
         <span class="muted small">${list.length}건</span></div>`;
-    h += this.bulkHtml(done ? [['undone', '진행중으로 되돌리기'], ['delexam', '선택 삭제', 'danger']] : [['done', '완료 처리'], ['delexam', '선택 삭제', 'danger']]);
-    h += list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${this.chkTh(ids)}<th>학교·학년</th><th>시험</th><th>시험 기간</th><th>범위</th><th>형식</th>${done ? '' : '<th>수업 준비</th>'}</tr></thead><tbody>${list.map(e => {
+    h += this.bulkHtml(done ? [['undone', '진행중으로 되돌리기'], ['delexam', '선택 삭제', 'danger']] : [['done', '완료 처리'], ['delexam', '선택 삭제', 'danger']]) + stickClose();
+    h += list.length ? `<div class="tbl-wrap st-tbl st-fit"><table class="tbl"><thead><tr>${this.chkTh(ids)}<th>학교·학년</th><th>시험</th><th>시험 기간</th><th>범위</th><th>형식</th>${done ? '' : '<th>수업 준비</th>'}</tr></thead><tbody>${list.map(e => {
       const open = !done && this.prepOpen.has(e.id);
       const pi = done ? null : this.prepInfo(e);
       return `<tr class="click" data-id="${e.id}">${this.chkTd(e.id)}<td class="nowrap"><b>${highlight(schoolShort(e.school), q)}</b> ${gradeLabel(e.grade)}</td>
@@ -676,10 +676,10 @@ const Exams = {
   },
   renderLineup(main) {
     const all = this.luBooks(), fg = this.luGrade;
-    let h = this.headHtml() + this.tabsHtml();
+    let h = stickOpen() + this.headHtml() + this.tabsHtml();
     h += `<div class="toolbar"><select data-lugr><option value="">전체 학년</option>${this.LU_GRADES.map(g => `<option value="${g}" ${fg === g ? 'selected' : ''}>${gradeLabel(g)}</option>`).join('')}</select>
       <button class="btn sm pdf" data-lupdf ${all.length ? '' : 'disabled'} title="${fg ? gradeLabel(fg) + ' 대상 교재만' : '전체 교재 로드맵을'} A4 가로로 인쇄 · PDF 저장">PDF 저장</button>
-      <span class="muted small">${all.length}권${fg ? ` · ${gradeLabel(fg)} 대상 ${all.filter(b => this.luHas(b, fg)).length}권` : ''} · 학원 전체 교재 라인업 (선생님 안내·상담용 보기 전용)</span></div>`;
+      <span class="muted small">${all.length}권${fg ? ` · ${gradeLabel(fg)} 대상 ${all.filter(b => this.luHas(b, fg)).length}권` : ''} · 학원 전체 교재 라인업 (선생님 안내·상담용 보기 전용)</span></div>${stickClose()}`;
     h += `<div class="tbl-wrap"><table class="lu-tbl">${this.luHeadHtml()}<tbody>${this.luRowsHtml(all, false)}</tbody></table></div>`;
     main.innerHTML = h;
     main.onclick = (e) => {
@@ -866,22 +866,22 @@ const Exams = {
     [...this.sel].forEach(id => { if (!ids.includes(id)) this.sel.delete(id); });
     const usedBy = (m) => Store.where('exams', e => (e.items || []).some(it => it.matId === m.id)).length;
     const clsOf = (m) => (m.classIds || []).map(id => Store.get('classes', id)).filter(c => c && c.active !== false);   // 종료된 반은 표시하지 않음
-    let h = this.headHtml() + this.tabsHtml();
+    let h = stickOpen() + this.headHtml() + this.tabsHtml();
     h += gen ? `<div class="toolbar"><span class="muted small">${list.length}개 · 비내신 수업에 쓰는 교재 (시험 범위에는 쓰지 않음)</span></div>`
       : `<div class="toolbar"><select data-mtype><option value="">전체 종류</option>${Object.keys(MAT_TYPE).map(k => `<option value="${k}" ${this.matType === k ? 'selected' : ''}>${MAT_TYPE[k]}</option>`).join('')}</select>
         <select data-msch><option value="">전체 학교</option>${schs.map(s => `<option value="${esc(s)}" ${this.matSchool === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}<option value="__none" ${this.matSchool === '__none' ? 'selected' : ''}>학교 연결 없는 교과서</option></select>
         <span class="muted small">${list.length}개 · 시험 범위·내신 진도에 쓰는 교재</span><span style="flex:1"></span>
         <button class="btn sm" data-a="lkfind" title="시험 범위에 들어간 교과서로 학교 연결을 찾아 채웁니다">기존 시험에서 학교 연결 찾기</button></div>`;
-    h += this.bulkHtml([['delmat', '선택 삭제', 'danger']]);
+    h += this.bulkHtml([['delmat', '선택 삭제', 'danger']]) + stickClose();
     if (!list.length) {
       h += `<div class="panel"><div class="empty">${all.length ? '조건에 맞는 교재가 없습니다.' : gen ? '등록된 일반 교재가 없습니다. “교재 등록”에서 일반 교재를 고르고 사용하는 반을 연결하세요.' : '등록된 시험 교재가 없습니다. “교재 등록”으로 모의고사·교과서·부교재를 먼저 등록하면 시험 범위를 고를 수 있습니다.'}</div></div>`;
     } else if (gen) {
-      h += `<div class="tbl-wrap"><table class="tbl compact"><thead><tr>${this.chkTh(ids)}<th>분류</th><th>이름</th><th>단위</th><th>사용하는 반</th></tr></thead><tbody>${list.map(m => `
+      h += `<div class="tbl-wrap st-tbl st-fit"><table class="tbl compact"><thead><tr>${this.chkTh(ids)}<th>분류</th><th>이름</th><th>단위</th><th>사용하는 반</th></tr></thead><tbody>${list.map(m => `
       <tr class="click" data-mat="${m.id}">${this.chkTd(m.id)}<td class="nowrap">${Books.catTag(m.cat)}</td><td class="nowrap"><b>${esc(m.name)}</b></td>
       <td class="small">${m.cat === 'word' ? (m.dayN ? `Day 1~${m.dayN}` : '<span class="wt-bad">Day 수 없음</span>') : m.cat === 'listen' ? '<span class="muted">-</span>' : esc((m.units || []).map(u => u.name).join(', ')) || '<span class="muted">-</span>'}</td>
       <td class="small">${clsOf(m).map(c => `<span class="nowrap">${Classes.dot(c)}${esc(c.name)}</span>`).join(', ') || (m.noCls ? '<span class="badge gray">반 미지정</span>' : '<span class="muted">연결된 반 없음</span>')}</td></tr>`).join('')}</tbody></table></div>`;
     } else {
-      h += `<div class="tbl-wrap"><table class="tbl compact"><thead><tr>${this.chkTh(ids)}<th>종류</th><th>이름</th><th>단위</th><th>쓰는 학교</th><th class="num">쓰는 시험</th></tr></thead><tbody>${list.map(m => `
+      h += `<div class="tbl-wrap st-tbl st-fit"><table class="tbl compact"><thead><tr>${this.chkTh(ids)}<th>종류</th><th>이름</th><th>단위</th><th>쓰는 학교</th><th class="num">쓰는 시험</th></tr></thead><tbody>${list.map(m => `
       <tr class="click" data-mat="${m.id}">${this.chkTd(m.id)}<td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(NP.matName(m))}</b></td>
       <td class="small">${m.type === 'mock' ? `${NP.MOCK_MIN}~${NP.MOCK_MAX}번` : esc((m.units || []).map(u => u.name).join(', ')) || '<span class="muted">-</span>'}</td>
       <td class="small">${m.type !== 'text' ? '<span class="muted">-</span>' : this.linksOf(m).map(lk => `<span class="nowrap">${esc(this.lkLabel(lk))}</span>`).join(', ') || '<span class="muted">연결 없음</span>'}</td><td class="num">${usedBy(m) || '<span class="muted">-</span>'}</td></tr>`).join('')}</tbody></table></div>`;
@@ -1284,8 +1284,8 @@ const Scores = {
   },
 
   render(main) {
-    let h = `<div class="page-head"><h1>성적</h1>${this.tab === 'school' ? this.startSelect() : ''}</div>
-      <div class="tabs"><button data-tab="school" class="${this.tab === 'school' ? 'active' : ''}">내신</button><button data-tab="mock" class="${this.tab === 'mock' ? 'active' : ''}">모의고사</button></div><div data-body></div>`;
+    let h = `${stickOpen()}<div class="page-head"><h1>성적</h1>${this.tab === 'school' ? this.startSelect() : ''}</div>
+      <div class="tabs"><button data-tab="school" class="${this.tab === 'school' ? 'active' : ''}">내신</button><button data-tab="mock" class="${this.tab === 'mock' ? 'active' : ''}">모의고사</button></div>${stickClose()}<div data-body></div>`;
     main.innerHTML = h;
     const body = $('[data-body]', main);
     main.onclick = (e) => {

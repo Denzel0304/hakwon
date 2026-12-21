@@ -1527,7 +1527,7 @@ const Vocas = (() => {
         body = `<div class="pr-wrap vc-wrap"><aside class="panel pr-side">${side}</aside>
           <section class="vc-right">${slotsPanel}<div class="vc-view"><div class="vc-stage" data-vc-stage></div></div></section></div>`;
       }
-      main.innerHTML = `<div class="page-head"><h1>단어 출제</h1></div>${tabs}${body}`;
+      main.innerHTML = `${stickWrap(`<div class="page-head"><h1>단어 출제</h1></div>${tabs}`)}${body}`;
       main.onclick = (e) => this.onClick(e, main);
       main.oninput = (e) => this.onInput(e, main);
       main.onchange = (e) => this.onChange(e, main);

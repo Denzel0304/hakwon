@@ -141,7 +141,7 @@ const Armg1738 = {
     const dis = (c) => c ? '' : ' disabled';
     const chOpts = chs.length ? chs.map(c => `<option value="${esc(c.id)}"${ch && c.id === ch.id ? ' selected' : ''}>${esc(c.name)} (${c.items.length})</option>`).join('') : '<option value="">Chapter 없음</option>';
     const unOpts = ch && ch.units.length ? ch.units.map(u => `<option value="${esc(u.id)}"${un && u.id === un.id ? ' selected' : ''}>${esc(u.name)} (${this.scopeItems(ch, u.id).length})</option>`).join('') : '<option value="">Unit 없음 (선택 사항)</option>';
-    let h = `<div class="page-head"><h1>암기장 출제</h1></div>${tabs}
+    let h = `${stickOpen()}<div class="page-head"><h1>암기장 출제</h1></div>${tabs}
       <div class="panel armg1738-loc">
         <div class="armg1738-row"><span class="armg1738-lab">Chapter</span>
           <select data-armg-ch${dis(chs.length)}>${chOpts}</select>
@@ -157,7 +157,7 @@ const Armg1738 = {
           <button type="button" class="btn sm" data-aa="un-ren"${dis(un)}>이름 변경</button>
           <button type="button" class="btn sm" data-aa="un-ord"${dis(ch && ch.units.length > 1)}>순서</button>
           <button type="button" class="btn sm ghost danger" data-aa="un-del"${dis(un)}>삭제</button></div>
-      </div>`;
+      </div>${stickClose()}`;
     h += ch ? this.itemsHtml(ch, un) : `<div class="panel"><div class="empty">${this.catName(this.cat)}에 Chapter가 없습니다. 위의 “+ 추가”로 Chapter를 만드세요. (예: to부정사)</div></div>`;
     main.innerHTML = h;
     main.onclick = (e) => this.onClick(e, main);

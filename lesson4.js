@@ -60,7 +60,7 @@ const Lesson4 = {
      ========================================================= */
   render(main) {
     if (!Banks.loaded) {
-      main.innerHTML = Variants.headHtml() + Variants.tabsHtml() + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
+      main.innerHTML = stickWrap(Variants.headHtml() + Variants.tabsHtml()) + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
       main.onclick = (e) => { Variants.commonClick(e, main); };
       main.onchange = null; main.oninput = null; main.onkeydown = null;
       Banks.load().then(() => { if (App.page === 'variants' && Variants.tab === 'l4') App.render(); });
@@ -70,12 +70,12 @@ const Lesson4 = {
     if (this.matId && !this.grp(this.matId)) this.matId = '';
     const m = this.matId ? this.grp(this.matId) : null;
     const opt = (x) => { const n = this.passages(x.id).length; return `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(NP.matName(x))}${n ? ` (${n}지문)` : ''}</option>`; };
-    let h = Variants.headHtml() + Variants.tabsHtml();
+    let h = stickOpen() + Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-l4mat style="min-width:280px"><option value="">모의고사 회차를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}</select>
       <span style="flex:1"></span>
       <button class="btn" data-l4a="down" title="${m ? '이 회차의 수업용 자료 파일(json)을 내려받음' : '모든 회차의 수업용 자료 파일을 zip 하나로 내려받음'}">${m ? '이 회차 내려받기' : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-l4a="up">파일 올리기</button><button class="btn primary" data-l4a="print">인쇄</button>
-      <input type="file" data-l4file accept=".json,application/json" hidden></div>`;
+      <input type="file" data-l4file accept=".json,application/json" hidden></div>${stickClose()}`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += m ? this.matHtml(m) : this.overviewHtml(mats);
     main.innerHTML = h;

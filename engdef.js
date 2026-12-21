@@ -72,7 +72,7 @@ const EngDef = {
      ========================================================= */
   render(main) {
     if (!Banks.loaded) {
-      main.innerHTML = Variants.headHtml() + Variants.tabsHtml() + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
+      main.innerHTML = stickWrap(Variants.headHtml() + Variants.tabsHtml()) + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
       main.onclick = (e) => { Variants.commonClick(e, main); };
       main.onchange = null; main.oninput = null; main.onkeydown = null;
       Banks.load().then(() => { if (App.page === 'variants' && Variants.tab === 'ed') App.render(); });
@@ -82,14 +82,14 @@ const EngDef = {
     if (this.sid && !all.some(x => x.id === this.sid)) { this.sid = ''; this.editing = false; this.draft = null; }
     const cur = this.sid ? all.find(x => x.id === this.sid) : null;
     const books = [...new Set(all.map(x => this.bookOf(x)))];
-    let h = Variants.headHtml() + Variants.tabsHtml();
+    let h = stickOpen() + Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-edsel style="min-width:260px"><option value="">과를 고르세요</option>${books.map(b => `<optgroup label="${esc(b)}">${all.filter(x => this.bookOf(x) === b).map(x => `<option value="${esc(x.id)}" ${cur && cur.id === x.id ? 'selected' : ''}>${esc(this.label(x))}</option>`).join('')}</optgroup>`).join('')}</select>
       <button class="btn ghost" data-eda="new" title="교과서·과를 직접 만들어 단어를 넣어요">＋ 새 과</button>
       <span style="flex:1"></span>
       <button class="btn" data-eda="down" title="${cur ? '이 과의 단어 DB(json)를 내려받음' : '모든 과의 단어 DB(json)를 zip 하나로 내려받음'}">${cur ? '이 과 내려받기' : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-eda="up" title="단어 DB(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
       <button class="btn primary" data-eda="print">인쇄</button>
-      <input type="file" data-edfile accept=".json,application/json" multiple hidden></div>`;
+      <input type="file" data-edfile accept=".json,application/json" multiple hidden></div>${stickClose()}`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += cur ? this.oneHtml(cur) : this.listHtml(all);
     main.innerHTML = h;

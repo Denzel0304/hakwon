@@ -78,7 +78,7 @@ const Notes = {
      ========================================================= */
   render(main) {
     if (!Banks.loaded) {
-      main.innerHTML = Variants.headHtml() + Variants.tabsHtml() + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
+      main.innerHTML = stickWrap(Variants.headHtml() + Variants.tabsHtml()) + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
       main.onclick = (e) => { Variants.commonClick(e, main); };
       main.onchange = null; main.oninput = null; main.onkeydown = null;
       Banks.load().then(() => { if (App.page === 'variants' && Variants.tab === 'nt') App.render(); });
@@ -88,12 +88,12 @@ const Notes = {
     if (this.matId && !Banks.grp(this.matId)) this.matId = '';
     const m = this.matId ? Banks.grp(this.matId) : null;
     const opt = (x) => { const n = this.passages(x.id).length; return `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(Banks.gName(x))}${n ? ` (${n}지문)` : ''}</option>`; };
-    let h = Variants.headHtml() + Variants.tabsHtml();
+    let h = stickOpen() + Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-ntmat style="min-width:280px"><option value="">교재를 고르세요</option>${mats.length ? `<optgroup label="${MAT_TYPE.mock}">${mats.map(opt).join('')}</optgroup>` : ''}${texts.map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => opt(Banks.textGrp(t, u))).join('')}</optgroup>`).join('')}</select>
       <span style="flex:1"></span>
       <button class="btn" data-nta="down" title="${m ? `이 ${Banks.gWord(m)}의 제목+동반의어 파일(json)을 내려받음` : '모든 회차·과의 제목+동반의어 파일을 zip 하나로 내려받음'}">${m ? `이 ${Banks.gWord(m)} 내려받기` : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-nta="up">파일 올리기</button><button class="btn nt-testbtn" data-nta="test">단어 시험</button><button class="btn primary" data-nta="print">인쇄</button>
-      <input type="file" data-ntfile accept=".json,application/json" hidden></div>`;
+      <input type="file" data-ntfile accept=".json,application/json" hidden></div>${stickClose()}`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += m ? this.matHtml(m) : this.overviewHtml(this.groups());
     main.innerHTML = h;

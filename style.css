@@ -237,7 +237,8 @@ body.app-on #mg-app { display: flex; }
 .bulk-bar > b { margin-right: 6px; font-size: 13.5px; }
 /* 학생 목록: 제목줄 + 탭 + 검색줄 + 선택 버튼줄을 한 덩어리(st-stick)로 위에 고정하고, 표 열 제목은 그 바로 아래에 고정
    (top/margin-top/padding-top -26px/26px 은 위 .page-head 고정과 같은 방식) --st-h = 고정 덩어리 높이 (students.js 에서 넣음) */
-#main > .page-narrow > .st-stick {
+#main > .page-narrow > .st-stick,
+#main > .st-stick {
   position: sticky; top: -26px; z-index: 20;
   margin-top: -26px; padding-top: 26px; padding-bottom: 10px;
   background: var(--bg);
@@ -246,6 +247,10 @@ body.app-on #mg-app { display: flex; }
 }
 .st-stick > .page-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .st-stick > .bulk-bar { margin-bottom: 0; }
+/* 다른 화면도 같은 방식으로 고정 (util.js stickOpen · stickWrap): 덩어리의 마지막 줄 아래 여백은 덩어리 안 여백(10px)으로 통일 */
+.st-stick.pg-stick > :last-child { margin-bottom: 0; }
+/* 표 열 제목 고정 표(st-tbl)가 창이 좁아 넘칠 때: 표 상자를 화면 폭에 맞추되 내용이 더 넓으면 그만큼 넓힘 (교재 화면과 같은 방식) */
+#main .tbl-wrap.st-tbl.st-fit { width: fit-content; min-width: 100%; }
 #main .tbl-wrap.st-tbl { overflow: visible; }   /* 가로 스크롤 상자가 있으면 열 제목 고정이 안 되므로 풀어 둠 */
 /* 교재 화면: 창이 좁아 표가 넘치면 표 상자 맨 아래(화면 밖) 대신 화면 아래의 가로 스크롤바로 넘김
    (표 상자는 화면 폭에 맞추되 내용이 더 넓으면 그만큼 넓어짐 · 고정 제목줄은 학생 목록처럼 오른쪽으로 배경을 늘려 넘친 줄이 비치지 않게) */

@@ -91,7 +91,7 @@ const Grammar = {
      ========================================================= */
   render(main) {
     if (!Banks.loaded) {
-      main.innerHTML = Variants.headHtml() + Variants.tabsHtml() + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
+      main.innerHTML = stickWrap(Variants.headHtml() + Variants.tabsHtml()) + '<div class="panel"><div class="empty">불러오는 중…</div></div>';
       main.onclick = (e) => { Variants.commonClick(e, main); };
       main.onchange = null; main.oninput = null; main.onkeydown = null;
       Banks.load().then(() => { if (App.page === 'variants' && Variants.tab === 'gm') App.render(); });
@@ -101,13 +101,13 @@ const Grammar = {
     const all = this.list();
     if (this.gk && !all.some(x => x.gk === this.gk)) { this.gk = ''; this.editing = false; this.draft = null; }
     const cur = this.gk ? all.find(x => x.gk === this.gk) : null;
-    let h = Variants.headHtml() + Variants.tabsHtml();
+    let h = stickOpen() + Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-gmsel style="min-width:260px"><option value="">문법을 고르세요</option>${all.map(x => `<option value="${esc(x.gk)}" ${cur && cur.gk === x.gk ? 'selected' : ''}>${esc(this.label(x))}</option>`).join('')}</select>
       <span style="flex:1"></span>
       <button class="btn" data-gma="down" title="${cur ? '이 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음' : '모든 문법의 문장 은행·개념정리(json)를 zip 하나로 내려받음'}">${cur ? '이 문법 내려받기' : '모두 내려받기'}</button>
       <button class="btn wx-condbtn" data-gma="up" title="문장 은행(json)·개념정리(json)를 한 번에 여러 개 올릴 수 있어요">파일 올리기</button>
       <button class="btn primary" data-gma="print">인쇄</button>
-      <input type="file" data-gmfile accept=".json,application/json" multiple hidden></div>`;
+      <input type="file" data-gmfile accept=".json,application/json" multiple hidden></div>${stickClose()}`;
     if (Banks.loadErr) h += '<div class="panel"><div class="empty">이 PC의 문제 은행 저장소를 열지 못했습니다. 브라우저를 다시 열어 보세요.</div></div>';
     h += cur ? this.oneHtml(cur) : this.listHtml(all);
     main.innerHTML = h;

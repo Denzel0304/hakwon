@@ -187,11 +187,11 @@ const Essays = {
     const cu = m && m.type === 'text' ? this.curUnit(m) : '';
     const uopt = (t, u) => { const n = this.nSents(this.groupsOf(t.id).filter(g => g.unitId === u.id)); return `<option value="${t.id}${Banks.GSEP}${u.id}" ${m && m.id === t.id && cu === u.id ? 'selected' : ''}>${esc(Banks.gName(Banks.textGrp(t, u)))}${n ? ` (${n}문장)` : ''}</option>`; };
     const mocks = mats.filter(x => x.type === 'mock'), subs = mats.filter(x => x.type === 'sub');
-    let h = Variants.headHtml() + Variants.tabsHtml();
+    let h = stickOpen() + Variants.headHtml() + Variants.tabsHtml();
     h += `<div class="toolbar"><select data-wrmat style="min-width:280px"><option value="">교재를 고르세요</option>${mocks.length ? `<optgroup label="${MAT_TYPE.mock}">${mocks.map(opt).join('')}</optgroup>` : ''}${Banks.textMats().map(t => `<optgroup label="${MAT_TYPE.text} · ${esc(t.name)}">${t.units.map(u => uopt(t, u)).join('')}</optgroup>`).join('')}${subs.length ? `<optgroup label="${MAT_TYPE.sub}">${subs.map(opt).join('')}</optgroup>` : ''}</select>
       <span style="flex:1"></span>
       <span class="small wx-srvok" title="서술형 문장·조건은 서버에 저장되어 다른 기기에도 자동으로 같아집니다 (변형 문제 자료와는 따로 저장)">✓ 서버 동기화됨</span><button class="btn" data-wa="extract" title="문장(교재·번호·문장·해석)을 JSON 파일로 내려받아 Claude로 서술형 조건을 만들 때 씁니다">추출하기</button><button class="btn wx-condbtn" data-wa="condup" title="Claude가 만든 서술형 조건 파일(.json)을 올립니다 — 모의 시험 서술형 영작에 씀">파일 올리기</button><button class="btn primary" data-wa="print">인쇄</button>
-      <input type="file" data-wrcfile accept=".json,application/json" multiple hidden></div>${this.condPanelHtml()}`;
+      <input type="file" data-wrcfile accept=".json,application/json" multiple hidden></div>${stickClose()}${this.condPanelHtml()}`;
     if (!m) h += this.overviewHtml(mats);
     else h += this.matHtml(m);
     main.innerHTML = h;

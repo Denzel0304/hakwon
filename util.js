@@ -66,6 +66,12 @@ function fmtPhone(v) {
   return String(v || '').trim();
 }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+// 화면 윗부분(제목줄 + 탭 + 도구 줄)을 한 덩어리로 묶어 스크롤해도 위에 고정 (PC만 · 2026-12-21)
+//   모양은 style.css .st-stick.pg-stick (학생 목록과 같은 방식) · 덩어리 높이 --st-h 는 app.js StickHead가 넣음 (표 열 제목 고정용)
+//   모바일 화면(body.m-body)은 묶지 않고 그대로 둔다 (모바일 전용 CSS가 원래 구조를 기준으로 되어 있음)
+function stickOpen() { return document.body.classList.contains('m-body') ? '' : '<div class="st-stick pg-stick" data-ststick>'; }
+function stickClose() { return document.body.classList.contains('m-body') ? '' : '</div>'; }
+function stickWrap(html) { return stickOpen() + html + stickClose(); }
 function ko(a, b) { return String(a || '').localeCompare(String(b || ''), 'ko'); }
 
 /* ---------- 학년 / 학교 ---------- */

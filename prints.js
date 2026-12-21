@@ -713,9 +713,9 @@ const Prints = (() => {
       loadCv(); loadPn();
       const cover = isCvTab(this.tab);
       if (cover) useKind(this.tab);
-      main.innerHTML = `<div class="page-head"><h1>표지+양식</h1></div>
+      main.innerHTML = `${stickOpen()}<div class="page-head"><h1>표지+양식</h1></div>
         <div class="tabs">${[['cover', '내신 표지'], ['general', '일반 표지'], ['note', '시험지·노트']].map(([k, nm]) =>
-          `<button data-tab="${k}" class="${this.tab === k ? 'active' : ''}">${nm}</button>`).join('')}</div>
+          `<button data-tab="${k}" class="${this.tab === k ? 'active' : ''}">${nm}</button>`).join('')}</div>${stickClose()}
         <div class="pr-wrap">
           <aside class="panel pr-side">${cover ? this.cvSideHtml() : this.pnSideHtml()}</aside>
           <section class="pr-view">
