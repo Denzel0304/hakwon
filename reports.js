@@ -22,6 +22,7 @@
      ({학교} = 금천고1 처럼 학교·학년, {주} = 주차 숫자, {년} {월} = 기간이 시작하는 달, {기간} = 2026년 9~11월 처럼 기간)
    월별 요약: 그 달의 1달 Report · (2·5·8·11월이면) 그 달에 끝나는 분기 Report · 1~5주차 (직접 지정 Report는 세지 않음)
    저장된 리포트 = 보낸 리포트로 본다 (월별 요약에서 반별로 확인 · PDF 저장)
+   PDF 저장 버튼 → 창에서 고름: 현황표 PDF / 학생별 이미지 ZIP (작성한 학생만, 반별 폴더 · JPG 저장과 같은 이미지·파일 이름)
    리포트 제외 반: 설정의 excl:[반ID…] ('_none' = 반 없음). 월간·주간 공통. 학생은 앞 순서의 반 하나에만 묶이므로
    그 반이 제외면 학생도 목록·요약·통계·PDF에서 빠진다 (⚙ 설정 › 리포트 대상 반에서 고름)
    ========================================================= */
@@ -408,7 +409,7 @@ const Reports = {
     let h = `<div class="rp-page"><div class="rp-top"><div class="page-head"><h1>Report</h1>
       ${isRp ? this.pNavHtml(P) : NavBar.month(this.month)}
       <button class="btn sm rp-sumbtn${isSum ? ' on' : ''}" data-rp="sum" title="이 달 반별 리포트 작성(발송) 현황">월별 요약</button>
-      <button class="btn sm pdf" data-rp="pdf" title="이 달 반별 리포트 현황을 A4로 인쇄 · PDF 저장">PDF 저장</button>
+      <button class="btn sm pdf" data-rp="pdf" title="반별 리포트 현황표 PDF · 학생별 리포트 이미지 ZIP 저장">PDF 저장</button>
       <button class="btn sm" data-rp="cfg">⚙ 설정</button></div>`;
     if (!cfg.academy.trim()) h += `<div class="toolbar small soft"><span class="muted">⚙ 설정에서 학원 이름·로고·제목 문구를 넣으면 리포트 이미지 맨 위에 표시됩니다.</span></div>`;
 
@@ -480,17 +481,17 @@ const Reports = {
 
   /* ---------- 월별 요약 (반별 · 1달 Report + 분기 Report(2·5·8·11월) + 1~5주차) ----------
      분기 Report는 분기 마지막 달의 요약에 나온다 (보내는 달 = 다음 달) */
-  sumCols() {
-    const cols = [{ k: 'm', t: 'Report', sub: '월간', P: this.mkP('m', this.month), cls: 'mc' }];
-    if (this.isQEnd(this.month)) {
-      const Q = this.mkP('q', this.month);
+  sumCols(month = this.month) {
+    const cols = [{ k: 'm', t: 'Report', sub: '월간', P: this.mkP('m', month), cls: 'mc' }];
+    if (this.isQEnd(month)) {
+      const Q = this.mkP('q', month);
       cols.push({ k: 'q', t: 'Report', sub: `분기 ${+Q.from.slice(5, 7)}~${+Q.to.slice(5, 7)}월`, P: Q, cls: 'mc qc', title: `${this.pLabel(Q)} 분기 · ${this.qSend(Q)}` });
     }
-    this.weeksOf(this.month).forEach(w => cols.push({ k: String(w.n), t: `${w.n}주차`, sub: this.wkRange(w), P: this.mkP('w', this.month, w.n), cls: 'wc' }));
+    this.weeksOf(month).forEach(w => cols.push({ k: String(w.n), t: `${w.n}주차`, sub: this.wkRange(w), P: this.mkP('w', month, w.n), cls: 'wc' }));
     return cols;
   },
-  sumData(groups) {
-    const cols = this.sumCols();
+  sumData(groups, month = this.month) {
+    const cols = this.sumCols(month);
     const tot = { v: cols.map(() => 0), n: 0 };
     const rows = groups.map(g => {
       const cnt = cols.map(() => 0);
@@ -524,10 +525,10 @@ const Reports = {
     return h;
   },
   // 월별 요약 PDF (A4 세로)
-  pdf() {
+  pdf(month = this.month, groups = this.groups()) {
     this.flushSave();
-    const [Y, M] = this.month.split('-').map(Number);
-    const { cols, rows, tot } = this.sumData(this.groups());
+    const [Y, M] = month.split('-').map(Number);
+    const { cols, rows, tot } = this.sumData(groups, month);
     if (!tot.n) { toast('재원생이 없습니다'); return; }
     const colg = `<colgroup><col class="c-nm">${cols.map(c => c.k === 'm' || c.k === 'q' ? '<col class="c-m">' : '<col>').join('')}</colgroup>`;
     const head = `<tr><th class="nm">이름</th>${cols.map(c => `<th>${c.t}<small>${c.sub}</small></th>`).join('')}</tr>`;
@@ -540,7 +541,7 @@ const Reports = {
       body += `<table>${colg}<thead>${ttl}${head}</thead><tbody>${trs}${ft}</tbody></table>`;
     });
     const summary = `<div class="tot">${cols.map((c, i) => `<span>${c.t}${c.k === 'm' || c.k === 'q' ? '(' + c.sub + ')' : ''} <b>${tot.v[i]}</b> / ${tot.n}</span>`).join('')}</div>`;
-    const title = `Report현황_${this.month}`;
+    const title = `Report현황_${month}`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
       @page { size: A4 portrait; margin: 10mm; }
       * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -577,6 +578,184 @@ const Reports = {
         setTimeout(() => fr.remove(), 1000);
       }
     }, 300);
+  },
+
+  /* ---------- 저장 창 (PDF 저장 버튼): 현황표 PDF / 학생별 이미지 ZIP ----------
+     대상 달 = 지금 화면에 보이는 달 (창에서 바꿀 수 있음) · 반 전체 / 직접 고르기
+     ZIP 종류의 처음 체크 = 지금 보던 탭의 것 (월별 요약에서 열면 그 달의 것 모두) */
+  svWhat: 'pdf',       // pdf | zip
+  svScope: 'all',      // all | pick
+  svPick: null,        // 직접 고른 반 키 목록
+  saveDlg() {
+    this.flushSave();
+    const groups = this.groups().filter(g => g.list.length);
+    if (!groups.length) { toast('재원생이 없습니다'); return; }
+    const isRp = this.view !== 'sum' && this.tab === 'month';
+    let ym = isRp && this.rmode !== 'c' ? this.curP().month : this.month;
+    const kinds = new Set(this.view === 'sum' ? this.sumCols(ym).map(c => c.k)
+      : isRp ? [this.rmode === 'q' ? 'q' : 'm'] : [String(this.curWeek())]);
+    const cur = groups.find(g => g.list.some(s => s.id === this.sid));
+    const picked = new Set(this.svPick || (cur ? [this.gKey(cur)] : []));
+    const radio = (name, v, list) => list.map(([k, t]) => `<label class="chk"><input type="radio" name="${name}" value="${k}" ${v === k ? 'checked' : ''}>${t}</label>`).join('');
+    let busy = false;
+    const val = (b, n) => $(`[name=${n}]:checked`, b).value;
+    const selGroups = (b) => {
+      if (val(b, 'rpscope') === 'all') return groups;
+      const ks = new Set($$('[name=rpc]:checked', b).map(i => i.value));
+      return groups.filter(g => ks.has(this.gKey(g)));
+    };
+    const selCols = () => this.sumCols(ym).filter(c => kinds.has(c.k));
+    const draw = (b) => {
+      const zip = val(b, 'rpwhat') === 'zip', gs = selGroups(b);
+      $('[data-svnav]', b).innerHTML = NavBar.month(ym, { prev: 'data-svm="-1"', next: 'data-svm="1"', now: 'data-svm="0"', pick: 'data-svpick' });
+      $$('[data-svpk]', b).forEach(x => { x.style.display = val(b, 'rpscope') === 'pick' ? '' : 'none'; });
+      $$('[data-svzip]', b).forEach(x => { x.style.display = zip ? '' : 'none'; });
+      const { cols, tot } = this.sumData(gs, ym);
+      $('[data-svkinds]', b).innerHTML = cols.map((c, i) => `<label><input type="checkbox" name="rpk" value="${c.k}" ${kinds.has(c.k) ? 'checked' : ''}>${c.k === 'm' ? '월간 Report' : c.k === 'q' ? '분기 Report' : c.t + ' 주간 테스트'} <small class="muted">${c.k === 'm' ? '' : c.sub}</small><span class="rp-svn${tot.v[i] ? '' : ' muted'}">작성 ${tot.v[i]}명</span></label>`).join('');
+      $('[data-svnote]', b).textContent = zip
+        ? '작성한 학생만 JPG로 만들어 반별 폴더로 묶습니다. 2장 이상이면 번호가 붙습니다. 여러 반에 다니는 학생은 앞선 반에 한 번만 들어갑니다.'
+        : '반별 작성(●) · 미작성(○) 현황표입니다. 인쇄 창에서 “PDF로 저장”을 고르면 파일로 저장됩니다.';
+      const btn = $('[data-primary]', b.closest('.mg-modal'));
+      if (btn) btn.textContent = zip ? 'ZIP 저장' : 'PDF 저장';
+    };
+    Modal.open({
+      title: 'Report 저장', size: 'md', autofocus: false,
+      body: `<fieldset class="rp-sv"><div class="form">
+        <label>저장할 것</label><div class="row">${radio('rpwhat', this.svWhat, [['pdf', '현황표 PDF'], ['zip', '학생별 이미지 ZIP']])}</div>
+        <label>대상 달</label><div data-svnav></div>
+        <label class="top" data-svzip>종류</label><div data-svzip><div class="pick-list" data-svkinds></div></div>
+        <label>범위</label><div class="row">${radio('rpscope', this.svScope, [['all', '리포트 대상 반 전체'], ['pick', '직접 고르기']])}</div>
+        <label class="top" data-svpk>반</label><div data-svpk><div class="pick-list">${groups.map(g => `<label><input type="checkbox" name="rpc" value="${esc(this.gKey(g))}" ${picked.has(this.gKey(g)) ? 'checked' : ''}>${g.c ? Classes.dot(g.c) + esc(g.c.name) : '반 없음'}</label>`).join('')}</div></div>
+      </div></fieldset><p class="small muted" style="margin:10px 0 0" data-svnote></p>
+      <div class="rp-svp" data-svp style="display:none"><span></span><div><i></i></div></div>`,
+      onMount: (b) => {
+        draw(b);
+        b.addEventListener('change', (e) => {
+          if (e.target.name === 'rpk') { if (e.target.checked) kinds.add(e.target.value); else kinds.delete(e.target.value); return; }
+          draw(b);
+        });
+        b.addEventListener('click', (e) => {
+          if (busy) return;
+          if (e.target.closest('[data-svpick]')) { NavBar.pickMonth(ym).then(v => { if (v && !busy && b.isConnected) { ym = v; draw(b); } }); return; }
+          const a = e.target.closest('[data-svm]');
+          if (a) { ym = a.dataset.svm === '0' ? todayStr().slice(0, 7) : this.ymAdd(ym, +a.dataset.svm); draw(b); }
+        });
+      },
+      buttons: [
+        { text: '취소' },
+        { text: 'PDF 저장', cls: 'primary', primary: true, onClick: async (m) => {
+          const b = m.body, gs = selGroups(b);
+          this.svWhat = val(b, 'rpwhat');
+          this.svScope = val(b, 'rpscope');
+          if (this.svScope === 'pick') this.svPick = gs.map(g => this.gKey(g));
+          if (!gs.length) { toast('반을 고르세요'); return false; }
+          if (this.svWhat === 'pdf') { this.pdf(ym, gs); return; }
+          const cols = selCols();
+          if (!cols.length) { toast('종류를 고르세요'); return false; }
+          const box = $('[data-svp]', b), fs = $('.rp-sv', b);
+          busy = true; fs.disabled = true; box.style.display = '';
+          try {
+            const ok = await this.saveZip(ym, gs, cols, (i, n) => {
+              $('span', box).textContent = `이미지 만드는 중… ${i} / ${n}건`;
+              $('i', box).style.width = (n ? i / n * 100 : 0) + '%';
+            }, () => m.closed);
+            if (!ok) return false;
+          } catch (err) {
+            console.error(err);
+            toast('이미지를 만들지 못했습니다. 반이나 종류를 나눠서 다시 해 보세요');
+            return false;
+          } finally { busy = false; fs.disabled = false; box.style.display = 'none'; }
+        } },
+      ],
+    });
+  },
+  // 폴더·파일 이름에 못 쓰는 글자 바꾸기
+  safeName(t) { return String(t || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\s+|[\s.]+$/g, '') || '_'; },
+  // 이미 쓴 이름이면 (2), (3)… 을 붙임 (대소문자만 다른 것도 같은 이름으로 봄)
+  uniq(used, name) {
+    let t = name;
+    for (let i = 2; used.has(t.toLowerCase()); i++) t = `${name}(${i})`;
+    used.add(t.toLowerCase());
+    return t;
+  },
+  // 작성한 학생 × 종류의 이미지를 한 건씩 만들어 zip 하나로 저장. 저장했으면 true (창을 닫으면 stop() → 중단)
+  async saveZip(ym, groups, cols, onStep, stop) {
+    const jobs = [], dirs = new Set();
+    groups.forEach(g => {
+      const list = [];
+      cols.forEach(c => g.list.forEach(s => { if (this.hasCont(this.rec(s.id, c.P))) list.push({ s, c, base: this.fileBase(s, c.P) }); }));
+      if (!list.length) return;
+      const dir = this.uniq(dirs, this.safeName(g.c ? g.c.name : '반 없음')), used = new Set();
+      // 파일 이름이 겹치면: 다른 학생(동명이인)은 학교·학년, 같은 학생은 종류를 붙임
+      const names = list.map(j => {
+        const same = list.filter(o => o !== j && o.base === j.base);
+        let t = j.base;
+        if (same.some(o => o.s.id !== j.s.id) && stTag(j.s)) t += `(${stTag(j.s)})`;
+        if (same.some(o => o.s.id === j.s.id)) t += '_' + (j.c.k === 'm' ? '월간' : j.c.k === 'q' ? '분기' : j.c.t);
+        return this.safeName(t);
+      });
+      list.forEach((j, i) => { j.path = dir + '/' + this.uniq(used, names[i]); jobs.push(j); });
+    });
+    if (!jobs.length) { toast('고른 범위에 작성한 리포트가 없습니다'); return false; }
+    const files = [], who = new Set();
+    let skip = 0;
+    for (let i = 0; i < jobs.length; i++) {
+      onStep(i, jobs.length);
+      const { s, c, path } = jobs[i];
+      const cvs = await this.build(s.id, c.P);
+      if (!cvs.length) skip++;            // 그래프만 체크했는데 그릴 교재가 없는 기록
+      for (let k = 0; k < cvs.length; k++) {
+        const blob = await this.blob(cvs[k], 'image/jpeg', 0.92);
+        cvs[k].width = cvs[k].height = 0;                  // 캔버스 메모리 바로 비우기
+        if (!blob) throw new Error('이미지 변환 실패: ' + path);
+        files.push({ name: path + (cvs.length > 1 ? '_' + (k + 1) : '') + '.jpg', blob });
+        who.add(s.id);
+      }
+      if (stop()) return false;
+    }
+    onStep(jobs.length, jobs.length);
+    if (!files.length) { toast('이미지로 만들 내용이 없습니다'); return false; }
+    const zip = await this.zipBlobs(files);
+    if (stop()) return false;
+    const [Y, M] = ym.split('-').map(Number);
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(zip);
+    a.href = url;
+    a.download = this.safeName(`리포트이미지_${Y}년${M}월`
+      + (cols.length === 1 ? '_' + (cols[0].k === 'm' ? '월간' : cols[0].k === 'q' ? '분기' : cols[0].t) : '')
+      + (groups.length === 1 ? '_' + (groups[0].c ? groups[0].c.name : '반 없음') : '')) + '.zip';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`${who.size}명 · 이미지 ${files.length}장을 ZIP으로 저장했습니다${skip ? ` (그릴 내용이 없는 ${skip}건 제외)` : ''}`);
+    return true;
+  },
+  // 압축 없는 zip (JPG는 이미 압축돼 있음, 파일 이름 UTF-8). files: [{ name, blob }] — 변형문제 zip(Banks.zip)과 같은 형식, 이미지용
+  async zipBlobs(files) {
+    const enc = new TextEncoder(), T = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+    const d = new Date(), dt = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dd = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const parts = [], central = [];
+    let off = 0, csize = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), data = new Uint8Array(await f.blob.arrayBuffer()), size = data.length;
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < size; i++) crc = T[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8);
+      crc = (crc ^ 0xFFFFFFFF) >>> 0;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+      h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true);
+      h.setUint16(26, name.length, true);
+      parts.push(h.buffer, name, f.blob);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true);
+      c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+      central.push(c.buffer, name);
+      off += 30 + name.length + size; csize += 46 + name.length;
+    }
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...central, e.buffer], { type: 'application/zip' });
   },
 
   bind(main) {
@@ -641,7 +820,7 @@ const Reports = {
         if (this.view !== 'sum' && this.tab === 'month' && this.rmode !== 'c') this.month = this.curP().month;
         this.view = this.view === 'sum' ? 'edit' : 'sum'; App.render(); return;
       }
-      if (a === 'pdf') { this.pdf(); return; }
+      if (a === 'pdf') { this.saveDlg(); return; }
       if (a === 'reset') {          // 이 학생의 지금 탭(Report 그 기간 / 그 주차) 입력칸을 모두 비움 → 기록 삭제
         const s = Store.get('students', this.sid);
         const P = this.curP();
@@ -1321,6 +1500,12 @@ const Reports = {
 .rp-sumbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rp-reset { background: var(--danger-soft); border-color: #F0C6C8; color: var(--danger); }
 .rp-reset:hover { background: #F9DADB; border-color: var(--danger); color: var(--danger); }
+/* 저장 창 (현황표 PDF · 학생별 이미지 ZIP) */
+.rp-sv { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rp-sv .rp-svn { margin-left: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.rp-svp { margin-top: 12px; font-size: 13px; color: var(--ink-soft); }
+.rp-svp > div { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--tint-strong); overflow: hidden; }
+.rp-svp i { display: block; height: 100%; width: 0; background: var(--accent); }
 /* 탭 · 주차 */
 .rp-tabs { margin-bottom: 12px; }
 .rp-weeks { display: flex; gap: 6px; flex-wrap: wrap; margin: -2px 0 14px; }
