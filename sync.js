@@ -1,12 +1,9 @@
 /* =========================================================
-   sync.js — 변형 문제 자료 서버 저장 · 자동 동기화 · 원문/판단 보관 · 휴지통 (2026-12-07 서버 방식으로 바꿈)
+   sync.js — 변형 문제 탑재 자료 서버 저장 · 자동 동기화 · 휴지통 (2026-12-07 서버 방식으로 바꿈 · 2026-12-24 원문·판단 보관을 없애고 탑재 자료만)
    · 서버 표 mg77_files (Supabase RPC mg77_files_* · 접속키 확인) — 기록 하나 = 한 줄
        area 'rec' : 이 PC 저장소(IndexedDB 'mg77_bank')의 기록 전부 = Banks.files
                     변형문제(은행 · 삽입 · 순서) · 제목+동반의어 · 수업용 자료 · 단어 시험 · 중등 문법(문장 은행 · 개념정리)
                     id 'R|' + 기록 key, 내용 = 기록 json 을 gzip 으로 줄여서
-       area 'src' : 회차(교과서는 과)마다 원문 zip 1개 — id 'S|' + 교재id (다시 올리면 바뀜)
-       area 'jdg' : 판단 파일 여러 개 — id 'J|' + 교재id + '|' + 새 번호, kind = 탭 (같은 칸에 같은 이름을 다시 올리면 그것을 바꿈)
-       원문·판단은 기기에 받아 두지 않음 (⬇ 누를 때만 받음)
    · 자동 동기화 (기록 'rec'): 서버가 원본, 기기는 받아 둔 사본
        서버 목록(내용 없이)을 받아 이 PC 것과 비교 — 처음엔 전부, 그 뒤로는 바뀐 것만 (Store 가 서버 변경을 받을 때마다 onPull)
          서버에만 있음 → 받음 / 이 PC에만 있음 → 올림 (처음 옮기기도 이것)
@@ -17,13 +14,11 @@
    · 휴지통: 지우거나 다른 내용으로 바뀐 것은 서버 휴지통에 30일 (되살리기 가능)
    · Banks.dbPut / dbDel 이 touch(), Banks.load 가 schedule(), Banks.wipe 가 reset(), Store.pull 이 onPull() 을 부른다
    · 화면: 변형 문제 제목 오른쪽 상태 + [서버 자료관리] (headHtml) → 큰 창 하나에서 모두 관리 (manage)
-       회차·과 현황표 (변형문제 n/9 · 제목+동반의어 · 수업용 자료 · 단어 시험 · 원문 · 판단) — 줄을 누르면 원문·판단 올리기·받기·지우기
-       원문 = 회차·과마다 하나 (모든 탭이 같이 씀) · 판단 = 탭마다 (kind 'mx' 'nt' 'vt'(tsv 가능), 중등 문법 재료 'gm' — mat 'G:' + 문법키)
+       회차·과 현황표 (변형문제 n/9 · 제목+동반의어 · 수업용 자료 · 단어 시험) + 중등 문법 — 줄을 누르면 탑재 현황 · 전체 받기
        휴지통은 창 안 (되살리기)
    ========================================================= */
 const Sync = {
   LS_DEL: 'mg77_fsync_del',           // 아직 서버에 보내지 못한 지움 { key: 지운 시각 }
-  MAX_FILE: 30 * 1024 * 1024,         // 원문·판단 zip 한 개 최대 크기
   KIND_LABEL: { '#insert': '변형문제 · 삽입', '#order': '변형문제 · 순서', '#note': '제목+동반의어', '#lesson4': '수업용 자료',
                 '#vocab': '단어 시험', '#grammar': '중등 문법 · 문장 은행', '#gnote': '중등 문법 · 개념정리', '#engdef': '중등 영영풀이' },
   // 탑재 칸의 9가지 (모의고사·교과서 같음)
@@ -43,7 +38,6 @@ const Sync = {
   bytes: 0,               // 서버 사용량 (휴지통 포함)
   tn: 0,                  // 휴지통 개수
   _first: true,           // 이 기기에서 처음 맞추는 중 (처음 옮기기 알림용)
-  _upBusy: false,
 
   /* ---------- 상태 ---------- */
   reset() {
@@ -77,10 +71,6 @@ const Sync = {
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return h >>> 0;
   },
-  fnvB(b, h) {
-    for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) >>> 0; }
-    return h >>> 0;
-  },
   hashOf(r) {
     let h = this._h.get(r);
     if (h) return h;
@@ -89,7 +79,6 @@ const Sync = {
     this._h.set(r, h);
     return h;
   },
-  hashBytes(b) { return 'b' + this.fnvB(b, 2166136261).toString(36) + '.' + this.fnvB(b, 3141592653).toString(36) + '.' + b.length.toString(36); },
   tOf(s) { const t = Date.parse(s || ''); return isNaN(t) ? 0 : t; },
   atOf(r) { return r.at || r.updatedAt || new Date(0).toISOString(); },
   rid(key) { return 'R|' + key; },
@@ -303,7 +292,7 @@ const Sync = {
   },
   statusHtml() {
     this.ensure();
-    return this.stateHtml() + '<button type="button" class="btn" data-x7f="manage" title="회차·과마다 탑재 현황 · 원문 · 판단 파일 · 휴지통을 한 곳에서 관리해요">서버 자료관리</button>'
+    return this.stateHtml() + '<button type="button" class="btn" data-x7f="manage" title="회차·과마다 탑재 현황 · 휴지통을 한 곳에서 관리해요">서버 자료관리</button>'
       + '<button type="button" class="btn" data-x7f="guide" title="탭마다 Claude에게 무슨 파일을 주고 뭐라고 말하면 만들어 주는지 봐요 (복사 가능)">제작 문구 안내</button>';
   },
   paint() {
@@ -322,17 +311,8 @@ const Sync = {
 
   /* =========================================================
      서버 자료관리 (큰 창) — 모의고사·교과서 현황표 + 중등 문법 + 휴지통
-       회차·과마다: 변형문제 n/9 · 제목+동반의어 · 수업용 자료 · 단어 시험 · 원문 · 판단 (줄을 누르면 펼침)
-       원문 = 회차마다 하나 (모든 탭이 같이 씀) · 판단 = 탭마다 (kind 'mx' 변형문제 · 'nt' 제목+동반의어 · 'vt' 단어 시험(tsv 가능) · 'gm' 중등 문법 재료)
+       회차·과마다: 변형문제 n/9 · 제목+동반의어 · 수업용 자료 · 단어 시험 (줄을 누르면 펼침)
      ========================================================= */
-  TABS: { mx: '변형문제', nt: '제목+동반의어', vt: '단어 시험', gm: '중등 문법' },
-  jk(r) { return r.k || 'mx'; },                     // 예전에 kind 없이 올린 판단 = 변형문제
-  filesOf(mat, area) {
-    const out = [];
-    this.srv.forEach(r => { if (r.a === area && r.m === mat && !r.x) out.push(r); });
-    return out.sort((a, b) => String(a.nm).localeCompare(String(b.nm), 'ko', { numeric: true }));
-  },
-  jdgOf(mat, k) { return this.filesOf(mat, 'jdg').filter(r => this.jk(r) === k); },
   gmMat(gk) { return 'G:' + gk; },
   gmItem(gk) { return (typeof Grammar !== 'undefined' ? Grammar.list() : []).find(x => x.gk === gk) || null; },
   // 변형문제 9칸 → { have:[[k,이름]], miss:[[k,이름]], extra:[이름], n }
@@ -354,10 +334,7 @@ const Sync = {
   gInfo(m) {
     const id = m.id, f = Banks.files, sl = this.slotsOf(id);
     const nt = f.has(id + '|#note'), l4 = !m.isText && f.has(id + '|#lesson4'), vt = f.has(id + '|#vocab');
-    const src = this.filesOf(id, 'src')[0] || null;
-    const jd = { mx: this.jdgOf(id, 'mx'), nt: this.jdgOf(id, 'nt'), vt: this.jdgOf(id, 'vt') };
-    const nj = jd.mx.length + jd.nt.length + jd.vt.length;
-    return { m, id, sl, nt, l4, vt, src, jd, nj, any: !!(sl.n || sl.extra.length || nt || l4 || vt || src || nj) };
+    return { m, id, sl, nt, l4, vt, any: !!(sl.n || sl.extra.length || nt || l4 || vt) };
   },
 
   manage() {
@@ -366,16 +343,8 @@ const Sync = {
     this._mg = st;
     st.m = Modal.open({
       title: '서버 자료관리', size: 'xl x7-mg', autofocus: false,
-      body: '<div data-mgc></div><input type="file" data-x7in hidden>',
-      onMount: (b) => {
-        b.addEventListener('click', (e) => this.mgClick(e));
-        const inp = $('[data-x7in]', b);
-        inp.addEventListener('change', () => {
-          const fs = [...(inp.files || [])], t = this._pick;
-          inp.value = ''; this._pick = null;
-          if (fs.length && t) this.uploadFiles(t.mat, t.area, t.kind, fs);
-        });
-      },
+      body: '<div data-mgc></div>',
+      onMount: (b) => { b.addEventListener('click', (e) => this.mgClick(e)); },
       buttons: [{ text: '닫기', cls: 'primary', primary: true }],
       onClose: () => { if (this._mg === st) this._mg = null; },
     });
@@ -387,69 +356,44 @@ const Sync = {
     const c = this._mg && !this._mg.m.closed && $('[data-mgc]', this._mg.m.body);
     if (c) c.innerHTML = this.mgHtml();
   },
-  fileLine(r) {
-    return `<div class="x7-file"><span class="x7-fn" title="${esc(r.nm)}">${esc(r.nm)}</span><span class="small soft">${this.fmtSize(r.n)}</span>
-      <button type="button" class="btn sm ghost" data-mg="get" data-id="${esc(r.id)}" title="내려받기">⬇</button><button type="button" class="btn sm ghost danger" data-mg="del" data-id="${esc(r.id)}" title="지우기 (휴지통 30일)">✕</button></div>`;
-  },
-  // 판단 칸 하나 (k = mx · nt · vt · gm)
-  jdgBox(mat, k, list, ready) {
-    return `<div class="x7-jd"><div class="x7-bh"><b>${this.TABS[k]}</b><span class="x7-an ${list.length ? 'ok' : 'none'}">${list.length}개</span>
-        ${list.length ? `<span class="small soft">${this.fmtSize(list.reduce((n, r) => n + (+r.n || 0), 0))}</span>` : ''}<span style="flex:1"></span>
-        ${list.length > 1 ? `<button type="button" class="btn sm ghost" data-mg="getk" data-mat="${esc(mat)}" data-k="${k}" title="모두 zip 하나로">⬇ 모두</button>` : ''}
-        <button type="button" class="btn sm" data-mg="up-jdg" data-mat="${esc(mat)}" data-k="${k}" ${ready ? '' : 'disabled'} title="${k === 'vt' ? 'tsv 또는 zip' : 'zip'} · 여러 개 한 번에 · 이름은 상관없음 · 같은 이름이면 바뀜">올리기</button></div>
-      ${list.length ? `<div class="x7-flist">${list.map(r => this.fileLine(r)).join('')}</div>` : '<div class="small muted x7-none">없음</div>'}</div>`;
-  },
   mgHtml() {
-    const st = this._mg, ready = this.listed;
+    const st = this._mg;
     let h = `<div class="x7-mgtop"><span data-mgst>${this.stateHtml()}</span><span style="flex:1"></span>
       <label class="small x7-chk"><input type="checkbox" data-mgall ${st.all ? 'checked' : ''}> 자료 없는 회차·과도 보기</label>
       <button type="button" class="btn sm ghost" data-mg="trash" title="지우거나 바뀐 자료 · 30일 보관 · 되살리기">휴지통${this.tn ? ` ${this.tn}` : ''}</button></div>
-      <p class="small muted" style="margin:0 0 8px">원문은 회차·과마다 하나를 모든 탭이 같이 써요. 판단 파일은 탭마다 따로 두어요. 탑재 json은 각 탭의 “파일 올리기”로 올려요. 줄을 누르면 펼쳐져요.</p>`;
+      <p class="small muted" style="margin:0 0 8px">탑재 json은 각 탭의 “파일 올리기”로 올려요. 줄을 누르면 펼쳐져요.</p>`;
     if (!Banks.loaded) return h + '<div class="empty">불러오는 중…</div>';
     const ok = (b, na) => na ? '<span class="x7-an none">·</span>' : (b ? '<span class="x7-an ok">✓</span>' : '<span class="x7-an none">–</span>');
     const rows = Banks.groups().map(m => this.gInfo(m)).filter(x => st.all || x.any);
     h += '<h4 class="x7-h">모의고사 · 교과서</h4>';
-    if (!rows.length) h += '<div class="empty">아직 자료가 없어요. “자료 없는 회차·과도 보기”를 켜면 원문·판단 파일을 먼저 올릴 수 있어요.</div>';
-    else h += `<div class="tbl-wrap"><table class="tbl compact x7-ov"><thead><tr><th>종류</th><th>회차·과</th><th>변형문제</th><th class="c">제목+동반의어</th><th class="c">수업용 자료</th><th class="c">단어 시험</th><th class="c">원문</th><th>판단</th><th></th></tr></thead><tbody>${rows.map(x => {
+    if (!rows.length) h += '<div class="empty">아직 자료가 없어요. 각 탭의 “파일 올리기”로 올려요.</div>';
+    else h += `<div class="tbl-wrap"><table class="tbl compact x7-ov"><thead><tr><th>종류</th><th>회차·과</th><th>변형문제</th><th class="c">제목+동반의어</th><th class="c">수업용 자료</th><th class="c">단어 시험</th><th></th></tr></thead><tbody>${rows.map(x => {
       const open = st.open.has(x.id), m = x.m;
       const tip = `있음: ${x.sl.have.map(y => y[1]).join(', ') || '없음'}\n없음: ${x.sl.miss.map(y => y[1]).join(', ') || '없음'}`;
-      const jd = ['mx', 'nt', 'vt'].filter(k => x.jd[k].length).map(k => `${k === 'mx' ? '변형' : k === 'nt' ? '제목동반' : '단어'} ${x.jd[k].length}`).join(' · ');
       let r = `<tr class="click${open ? ' x7-on' : ''}" data-mgrow="${esc(x.id)}"><td class="nowrap"><span class="np-tag ${m.type}">${MAT_TYPE[m.type]}</span></td><td class="nowrap"><b>${esc(Banks.gName(m))}</b></td>
         <td class="nowrap" title="${esc(tip)}">${this.gauge(x.sl.n, 9)} <span class="x7-an">${x.sl.n}/9</span></td>
-        <td class="c">${ok(x.nt)}</td><td class="c">${ok(x.l4, m.isText)}</td><td class="c">${ok(x.vt)}</td><td class="c">${ok(x.src)}</td>
-        <td class="small">${jd || '<span class="x7-an none">–</span>'}</td><td class="c x7-tog">${open ? '▾' : '▸'}</td></tr>`;
-      if (open) r += `<tr class="x7-detr"><td colspan="9">${this.detHtml(x, ready)}</td></tr>`;
+        <td class="c">${ok(x.nt)}</td><td class="c">${ok(x.l4, m.isText)}</td><td class="c">${ok(x.vt)}</td><td class="c x7-tog">${open ? '▾' : '▸'}</td></tr>`;
+      if (open) r += `<tr class="x7-detr"><td colspan="7">${this.detHtml(x)}</td></tr>`;
       return r;
     }).join('')}</tbody></table></div>`;
     // 중등 문법
     const gl = typeof Grammar !== 'undefined' ? Grammar.list() : [];
     h += '<h4 class="x7-h">중등 문법</h4>';
     if (!gl.length) h += '<div class="small muted">올린 문법이 없어요 (중등 문법문제 탭에서 올려요).</div>';
-    else h += `<div class="tbl-wrap"><table class="tbl compact x7-ov"><thead><tr><th>문법</th><th class="c">문장 은행</th><th class="c">개념정리</th><th>재료</th><th></th></tr></thead><tbody>${gl.map(x => {
-      const mat = this.gmMat(x.gk), list = this.jdgOf(mat, 'gm'), open = st.open.has(mat);
-      let r = `<tr class="click${open ? ' x7-on' : ''}" data-mgrow="${esc(mat)}"><td class="nowrap"><b>${esc(Grammar.label(x))}</b></td><td class="c">${ok(x.bank)}</td><td class="c">${ok(x.rec)}</td>
-        <td class="small">${list.length ? `${list.length}개` : '<span class="x7-an none">–</span>'}</td><td class="c x7-tog">${open ? '▾' : '▸'}</td></tr>`;
-      if (open) r += `<tr class="x7-detr"><td colspan="5"><div class="x7-det">${this.jdgBox(mat, 'gm', list, ready).replace('<b>중등 문법</b>', '<b>재료 (판단 파일)</b>')}</div>
-        <div class="x7-allbar"><span class="small soft">문장 은행 · 개념정리 json · 재료를 zip 하나로</span><button type="button" class="btn sm" data-mg="gall" data-mat="${esc(mat)}" ${ready ? '' : 'disabled'}>⬇ 전체 받기</button></div></td></tr>`;
+    else h += `<div class="tbl-wrap"><table class="tbl compact x7-ov"><thead><tr><th>문법</th><th class="c">문장 은행</th><th class="c">개념정리</th><th></th></tr></thead><tbody>${gl.map(x => {
+      const mat = this.gmMat(x.gk), open = st.open.has(mat);
+      let r = `<tr class="click${open ? ' x7-on' : ''}" data-mgrow="${esc(mat)}"><td class="nowrap"><b>${esc(Grammar.label(x))}</b></td><td class="c">${ok(x.bank)}</td><td class="c">${ok(x.rec)}</td><td class="c x7-tog">${open ? '▾' : '▸'}</td></tr>`;
+      if (open) r += `<tr class="x7-detr"><td colspan="4"><div class="x7-allbar"><span class="small soft">문장 은행 · 개념정리 json을 zip 하나로</span><button type="button" class="btn sm" data-mg="gall" data-mat="${esc(mat)}">⬇ 전체 받기</button></div></td></tr>`;
       return r;
     }).join('')}</tbody></table></div>`;
     return h;
   },
-  detHtml(x, ready) {
+  detHtml(x) {
     const mat = x.id, chip = ([k, nm], on) => `<span class="x7-slot${on ? ' on' : ''}" title="${esc(nm)}${on ? '' : ' — 없음'}">${esc(this.SLOT_SHORT[k] || nm)}</span>`;
-    return `<div class="x7-det">
-      <div class="x7-box"><div class="x7-bh"><b>변형문제</b>${this.gauge(x.sl.n, 9)}<span class="x7-an">${x.sl.n}/9</span></div>
-        <div class="x7-slots">${this.SLOTS.map(s => chip(s, x.sl.have.some(y => y[0] === s[0]))).join('')}${x.sl.extra.map(e => `<span class="x7-slot on">${esc(e)}</span>`).join('')}</div>
-        <div class="small soft" style="margin-top:6px">탑재 json은 각 탭의 “파일 올리기”로</div></div>
-      <div class="x7-box"><div class="x7-bh"><b>원문</b><span class="x7-an ${x.src ? 'ok' : 'none'}">${x.src ? '✓' : '–'}</span><span style="flex:1"></span>
-          <button type="button" class="btn sm" data-mg="up-src" data-mat="${esc(mat)}" ${ready ? '' : 'disabled'} title="원문 zip (passages·sentences·fixes) — 있던 것은 바뀌어요">${x.src ? '바꾸기' : '올리기'}</button></div>
-        ${x.src ? this.fileLine(x.src) : '<div class="small muted x7-none">없음</div>'}
-        <div class="small soft" style="margin-top:6px">모든 탭이 같은 원문을 써요</div></div>
-      <div class="x7-box x7-wide"><div class="x7-bh"><b>판단 파일</b><span class="small soft">탭마다 따로</span></div>
-        ${['mx', 'nt', 'vt'].map(k => this.jdgBox(mat, k, x.jd[k], ready)).join('')}</div>
-    </div>
-    <div class="x7-allbar"><span class="small soft">탑재 json (모든 탭) · 원문 · 판단을 zip 하나로</span>
-      <button type="button" class="btn sm" data-mg="all" data-mat="${esc(mat)}" ${ready ? '' : 'disabled'}>⬇ 이 ${Banks.gWord(x.m)} 전체 받기</button></div>`;
+    return `<div class="x7-box"><div class="x7-bh"><b>변형문제</b>${this.gauge(x.sl.n, 9)}<span class="x7-an">${x.sl.n}/9</span></div>
+        <div class="x7-slots">${this.SLOTS.map(s => chip(s, x.sl.have.some(y => y[0] === s[0]))).join('')}${x.sl.extra.map(e => `<span class="x7-slot on">${esc(e)}</span>`).join('')}</div></div>
+    <div class="x7-allbar"><span class="small soft">탑재 json (모든 탭)을 zip 하나로</span>
+      <button type="button" class="btn sm" data-mg="all" data-mat="${esc(mat)}">⬇ 이 ${Banks.gWord(x.m)} 전체 받기</button></div>`;
   },
   mgClick(e) {
     const t = e.target;
@@ -457,13 +401,8 @@ const Sync = {
     const b = t.closest('[data-mg]');
     if (b) {
       if (b.disabled) return;
-      const a = b.dataset.mg, id = b.dataset.id || '', mat = b.dataset.mat || '', k = b.dataset.k || '';
+      const a = b.dataset.mg, mat = b.dataset.mat || '';
       if (a === 'trash') this.trashDlg();
-      else if (a === 'up-src') this.pick(mat, 'src', '');
-      else if (a === 'up-jdg') this.pick(mat, 'jdg', k);
-      else if (a === 'get') this.downloadFile(id);
-      else if (a === 'del') this.delFile(id);
-      else if (a === 'getk') this.downloadKind(mat, k);
       else if (a === 'all') this.downloadAll(mat);
       else if (a === 'gall') this.downloadGrammar(mat);
       return;
@@ -472,111 +411,9 @@ const Sync = {
     const row = t.closest('[data-mgrow]');
     if (row) { const s = this._mg.open, id = row.dataset.mgrow; if (s.has(id)) s.delete(id); else s.add(id); this.mgRender(); }
   },
-  pick(mat, area, kind) {
-    const inp = this._mg && $('[data-x7in]', this._mg.m.body); if (!inp) return;
-    this._pick = { mat, area, kind };
-    inp.multiple = area === 'jdg';
-    inp.accept = area === 'jdg' && kind === 'vt' ? '.tsv,.txt,.zip' : '.zip,application/zip';
-    inp.click();
-  },
-
   /* =========================================================
-     원문 · 판단 파일 — 올리기 · 받기 · 지우기
+     전체 받기 (탑재 json → zip)
      ========================================================= */
-  // zip 파일 안의 이름 목록 (중앙 목록만 읽음) — zip 이 아니면 null
-  zipNames(u8) {
-    if (u8.length < 22 || u8[0] !== 0x50 || u8[1] !== 0x4b) return null;
-    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-    let eo = -1;
-    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; }
-    if (eo < 0) return null;
-    const n = dv.getUint16(eo + 10, true), out = [], utf8 = new TextDecoder('utf-8'), cp = (() => { try { return new TextDecoder('euc-kr'); } catch (e) { return utf8; } })();
-    let p = dv.getUint32(eo + 16, true);
-    for (let i = 0; i < n && p + 46 <= u8.length; i++) {
-      if (dv.getUint32(p, true) !== 0x02014b50) break;
-      const fl = dv.getUint16(p + 8, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
-      out.push(((fl & 0x800) ? utf8 : cp).decode(u8.subarray(p + 46, p + 46 + nl)));
-      p += 46 + nl + xl + cl;
-    }
-    return out;
-  },
-  // 글자 파일(tsv)인지: 0 바이트가 없고 UTF-8 로 읽힘
-  isText(u8) {
-    if (!u8.length || (u8[0] === 0x50 && u8[1] === 0x4b)) return false;
-    const head = u8.subarray(0, Math.min(u8.length, 65536));
-    if (head.includes(0)) return false;
-    try { new TextDecoder('utf-8', { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 4))); return true; } catch (e) { return false; }
-  },
-  placeName(mat) {
-    if (String(mat).startsWith('G:')) { const x = this.gmItem(mat.slice(2)); return x ? `중등 문법 · ${Grammar.label(x)}` : '중등 문법'; }
-    return this.whereName(mat);
-  },
-  async uploadFiles(mat, area, kind, fs) {
-    const isG = String(mat).startsWith('G:');
-    if (!isG && !Banks.grp(mat)) { toast('회차·과를 찾지 못했습니다.'); return; }
-    if (this._upBusy) { toast('올리는 중이에요. 잠시 뒤에 다시 해 주세요.'); return; }
-    if (area === 'src' && fs.length > 1) fs = fs.slice(-1);
-    const ok = [], bad = [], warn = [];
-    for (const f of fs) {
-      if (f.size > this.MAX_FILE) { bad.push(`${f.name}: 너무 커요 (${this.fmtSize(f.size)} — 최대 ${this.fmtSize(this.MAX_FILE)})`); continue; }
-      let u8;
-      try { u8 = new Uint8Array(await f.arrayBuffer()); } catch (e) { bad.push(`${f.name}: 파일을 읽지 못했어요`); continue; }
-      const names = this.zipNames(u8);
-      if (!names) {
-        if (area === 'jdg' && kind === 'vt' && this.isText(u8) && !/\.json$/i.test(f.name)) { ok.push({ f, u8 }); continue; }
-        bad.push(`${f.name}: ${area === 'jdg' && kind === 'vt' ? 'zip 이나 tsv 파일이 아니에요' : 'zip 파일이 아니에요'}${/\.json$/i.test(f.name) ? ' (json 은 각 탭의 “파일 올리기”로 올리세요)' : ''}`);
-        continue;
-      }
-      const isSrc = names.map(x => x.split('/').pop()).includes('passages.json');
-      if (area === 'src' && !isSrc) { bad.push(`${f.name}: 원문 파일이 아닌 것 같아요 (안에 passages.json 이 없어요)`); continue; }
-      if (area === 'jdg' && isSrc && names.length <= 4) warn.push(`${f.name}: 원문 zip 같아요 (passages.json 이 있어요)`);
-      ok.push({ f, u8 });
-    }
-    if (!ok.length) { if (bad.length) alertDlg('올릴 수 없는 파일', bad.join('\n')); return; }
-    const cur = area === 'src' ? this.filesOf(mat, 'src') : this.jdgOf(mat, kind);
-    const plan = ok.map(x => {
-      const same = area === 'src' ? cur[0] : cur.find(r => r.nm === x.f.name);
-      const id = same ? same.id : (area === 'src' ? 'S|' + mat : 'J|' + mat + '|' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
-      return Object.assign(x, { id, rep: !!same, h: this.hashBytes(x.u8) });
-    });
-    const label = area === 'src' ? '원문' : `판단 · ${this.TABS[kind] || ''}`;
-    const msg = `올릴 곳: “${this.placeName(mat)}” · ${label}\n\n${plan.map(p => ` · ${p.f.name} (${this.fmtSize(p.f.size)})${p.rep ? ' — 있던 것을 바꿈' : ''}`).join('\n')}`
-      + (bad.length ? `\n\n올리지 않는 파일:\n${bad.map(x => ' · ' + x).join('\n')}` : '')
-      + (warn.length ? `\n\n${warn.map(w => '※ ' + w).join('\n')}` : '')
-      + '\n\n서버에 저장되어 모든 기기에서 보여요.' + (plan.some(p => p.rep) ? ' 바뀌는 것은 휴지통에 30일 남아요.' : '');
-    if (!await confirmDlg(msg, `올리기 (${plan.length}개)`, warn.length > 0)) return;
-    this._upBusy = true;
-    let n = 0; const fail = [];
-    try {
-      for (const p of plan) {
-        toast(`${label} 올리는 중… ${n + 1}/${plan.length}`);
-        try {
-          const at = new Date().toISOString(), k = area === 'jdg' ? kind : '';
-          const res = await this.call('mg77_files_put', { p_id: p.id, p_area: area, p_mat: mat, p_name: p.f.name, p_kind: k, p_at: at,
-            p_h: p.h, p_n: p.u8.length, p_enc: 'raw', p_b64: this.b64(p.u8), p_force: true });
-          if (!res.ok) throw new Error(res.reason || '알 수 없음');
-          this.srv.set(p.id, { id: p.id, a: area, m: mat, nm: p.f.name, k, at, h: p.h, n: p.u8.length, z: p.u8.length, e: 'raw', x: false, u: res.u });
-          n++;
-        } catch (e) { fail.push(`${p.f.name}: ${(e && e.message) || e}`); }
-      }
-    } finally { this._upBusy = false; }
-    if (n) toast(`${label} 파일 ${n}개를 올렸어요`);
-    if (fail.length) alertDlg('일부를 올리지 못했습니다', fail.join('\n'));
-    this.schedule(100);
-    this.mgRender();
-  },
-  // id 들의 내용 받기 → [{ id, name, u8 }]
-  async fetchFiles(ids) {
-    const out = [], rows = ids.map(id => this.srv.get(id)).filter(r => r && !r.x);
-    for (let i = 0; i < rows.length;) {
-      const batch = []; let sz = 0;
-      while (i < rows.length && batch.length < 50 && (!batch.length || sz + (+rows[i].z || 0) <= 3 * 1048576)) { sz += +rows[i].z || 0; batch.push(rows[i++]); }
-      const res = await this.call('mg77_files_get', { p_ids: batch.map(r => r.id) });
-      if (!res.ok) throw new Error('서버에서 받지 못했습니다');
-      for (const g of res.rows || []) out.push({ id: g.id, name: g.nm || 'file', u8: await this.open(g) });
-    }
-    return out;
-  },
   save(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -585,29 +422,8 @@ const Sync = {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   },
   safe(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'file'; },
-  mime(name) { return /\.zip$/i.test(name) ? 'application/zip' : /\.(tsv|txt)$/i.test(name) ? 'text/tab-separated-values' : 'application/octet-stream'; },
-  async downloadFile(id) {
-    try {
-      const [f] = await this.fetchFiles([id]);
-      if (!f) { toast('서버에 없는 파일이에요. 잠시 뒤에 다시 해 보세요.'); this.schedule(10); return; }
-      this.save(new Blob([f.u8], { type: this.mime(f.name) }), this.safe(f.name));
-    } catch (e) { alertDlg('내려받지 못했습니다', (e && e.message) || String(e)); }
-  },
   baseName(m) { return m.isText ? Banks.textBase(m) : `${String(m.year).slice(-2)}년 ${m.month}월 ${gradeLabel(m.grade)}`; },
-  baseOf(mat) {
-    if (String(mat).startsWith('G:')) { const x = this.gmItem(mat.slice(2)); return x ? `${x.grade}_${x.name}` : '중등문법'; }
-    const m = Banks.grp(mat); return m ? this.baseName(m) : 'files';
-  },
-  // 판단 한 칸의 파일 모두 → zip 하나
-  async downloadKind(mat, k) {
-    const rows = this.jdgOf(mat, k); if (!rows.length) return;
-    try {
-      toast('받는 중…');
-      const fs = await this.fetchFiles(rows.map(r => r.id));
-      this.save(this.zipBytes(this.uniq(fs.map(f => ({ name: this.safe(f.name), u8: f.u8 })))), `${this.safe(this.baseOf(mat))}_판단_${this.safe(this.TABS[k] || k)}.zip`);
-    } catch (e) { alertDlg('내려받지 못했습니다', (e && e.message) || String(e)); }
-  },
-  // 회차 전체: 탑재 json (모든 탭 — 그대로 다시 올릴 수 있는 형식) + 원문 + 판단(탭별 폴더) → zip 하나
+  // 회차 전체: 탑재 json (모든 탭 — 그대로 다시 올릴 수 있는 형식) → zip 하나
   async downloadAll(mat) {
     const m = Banks.grp(mat); if (!m) return;
     const enc = new TextEncoder(), files = [];
@@ -616,29 +432,17 @@ const Sync = {
       if (typeof Notes !== 'undefined' && Notes.rec(m.id)) files.push({ name: '탑재/' + Notes.fileName(m), u8: enc.encode(Notes.exportText(m)) });
       if (!m.isText && typeof Lesson4 !== 'undefined' && Lesson4.rec(m.id)) files.push({ name: '탑재/' + Lesson4.fileName(m), u8: enc.encode(Lesson4.exportText(m)) });
       if (typeof VocabTest !== 'undefined' && VocabTest.rec(m.id)) files.push({ name: '탑재/' + VocabTest.fileName(m), u8: enc.encode(VocabTest.exportText(m)) });
-      const rows = this.filesOf(mat, 'src').concat(this.filesOf(mat, 'jdg'));
-      if (rows.length) toast('받는 중…');
-      const fs = await this.fetchFiles(rows.map(r => r.id));
-      fs.forEach(f => {
-        const r = this.srv.get(f.id) || {};
-        files.push({ name: (r.a === 'src' ? '원문/' : `판단/${this.TABS[this.jk(r)] || '기타'}/`) + this.safe(f.name), u8: f.u8 });
-      });
     } catch (e) { alertDlg('내려받지 못했습니다', (e && e.message) || String(e)); return; }
     if (!files.length) { toast('내려받을 자료가 없어요.'); return; }
     this.save(this.zipBytes(this.uniq(files)), `${this.safe(this.baseName(m))}_전체_${todayStr()}.zip`);
     toast(`${files.length}개 파일을 zip으로 내려받았어요`);
   },
-  // 중등 문법 전체: 문장 은행 · 개념정리 json (그대로 다시 올릴 수 있음) + 재료
+  // 중등 문법 전체: 문장 은행 · 개념정리 json (그대로 다시 올릴 수 있음)
   async downloadGrammar(mat) {
     const x = this.gmItem(String(mat).slice(2)); if (!x) return;
     const enc = new TextEncoder(), nm = this.safe(`${x.grade}_${x.name}`), files = [];
     if (x.bank) files.push({ name: `${nm}_문장은행.json`, u8: enc.encode(JSON.stringify(x.bank)) });
     if (x.rec) files.push({ name: `${nm}_개념정리.json`, u8: enc.encode(JSON.stringify(x.rec.note)) });
-    try {
-      const rows = this.jdgOf(mat, 'gm');
-      if (rows.length) toast('받는 중…');
-      (await this.fetchFiles(rows.map(r => r.id))).forEach(f => files.push({ name: '재료/' + this.safe(f.name), u8: f.u8 }));
-    } catch (e) { alertDlg('내려받지 못했습니다', (e && e.message) || String(e)); return; }
     if (!files.length) { toast('내려받을 자료가 없어요.'); return; }
     this.save(this.zipBytes(this.uniq(files)), `중등문법_${nm}_전체_${todayStr()}.zip`);
     toast(`${files.length}개 파일을 zip으로 내려받았어요`);
@@ -653,19 +457,6 @@ const Sync = {
       return { name: p, u8: f.u8 };
     });
   },
-  async delFile(id) {
-    const r = this.srv.get(id); if (!r || r.x) return;
-    if (!await confirmDlg(`“${r.nm}”을(를) 지울까요?\n모든 기기에서 지워지고, 휴지통에 30일 동안 남아요.`, '삭제', true)) return;
-    try {
-      const at = new Date().toISOString();
-      const res = await this.call('mg77_files_del', { p_ids: [id], p_at: at });
-      if (!res.ok) throw new Error(res.reason || '알 수 없음');
-      if (res.n) { this.srv.set(id, Object.assign({}, r, { x: true, at, h: '', z: 0 })); this.tn++; }
-      toast(res.n ? '지웠어요 (휴지통에 30일)' : '다른 기기에서 그 사이 바뀌어서 지우지 않았어요');
-    } catch (e) { alertDlg('지우지 못했습니다', (e && e.message) || String(e)); return; }
-    this.schedule(100);
-    this.mgRender();
-  },
 
   /* ---------- 휴지통 ---------- */
   async trashDlg() {
@@ -673,12 +464,10 @@ const Sync = {
     try { const res = await this.call('mg77_files_trash_list', {}); if (!res.ok) throw new Error('목록을 받지 못했습니다'); rows = res.rows || []; }
     catch (e) { alertDlg('휴지통을 열지 못했습니다', (e && e.message) || String(e)); return; }
     this.tn = rows.length; this.paint(); this.mgRender();
-    const AREA = (r) => r.a === 'rec' ? '탑재' : r.a === 'src' ? '원문' : `판단 · ${this.TABS[r.k || 'mx'] || ''}`;
     const left = (t) => Math.max(0, 30 - Math.floor((Date.now() - this.tOf(t)) / 86400000));
-    const where = (r) => r.a === 'rec' ? '' : this.placeName(r.m);
     const body = () => rows.length ? `<p class="small muted" style="margin:0 0 8px">지우거나 다른 내용으로 바뀐 자료예요. 30일이 지나면 저절로 없어져요.</p>
-      <div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="tbl compact"><thead><tr><th>자료</th><th>칸</th><th>까닭</th><th>날짜</th><th class="num">남은 날</th><th></th></tr></thead><tbody>
-      ${rows.map(r => { const t = new Date(r.t); return `<tr><td>${esc(r.nm || r.id)}${where(r) ? `<div class="small soft">${esc(where(r))}</div>` : ''}</td><td class="nowrap">${esc(AREA(r))}</td>
+      <div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="tbl compact"><thead><tr><th>자료</th><th>까닭</th><th>날짜</th><th class="num">남은 날</th><th></th></tr></thead><tbody>
+      ${rows.map(r => { const t = new Date(r.t); return `<tr><td>${esc(r.nm || r.id)}</td>
         <td class="nowrap">${r.why === 'rep' ? '바뀜' : '지움'}</td><td class="nowrap">${esc(fmtDate(ymd(t), false))} ${pad(t.getHours())}:${pad(t.getMinutes())}</td><td class="num">${left(r.t)}</td>
         <td><button type="button" class="btn sm" data-x7rs="${r.tid}" title="${r.why === 'rep' ? '이것으로 되돌림 (지금 것은 휴지통으로)' : '되살림'}">되살리기</button></td></tr>`; }).join('')}</tbody></table></div>`
       : '<div class="empty">휴지통이 비어 있어요.</div>';
@@ -771,20 +560,11 @@ const Sync = {
 .x7-gauge { display: inline-block; width: 64px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; vertical-align: middle; }
 .x7-gauge i { display: block; height: 100%; background: var(--accent); }
 .x7-gauge.full i { background: var(--ok); }
-.x7-det { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: start; }
-@media (max-width: 900px) { .x7-det { grid-template-columns: 1fr; } }
-.x7-box, .x7-jd { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; background: var(--surface); }
-.x7-box.x7-wide { display: grid; gap: 8px; }
-.x7-box.x7-wide > .x7-bh { margin-bottom: 0; }
-.x7-jd { padding: 6px 8px; }
+.x7-box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; background: var(--surface); }
 .x7-bh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .x7-slots { display: flex; flex-wrap: wrap; gap: 4px; }
 .x7-slot { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); opacity: .55; }
 .x7-slot.on { opacity: 1; border-color: var(--accent-line, var(--line)); background: var(--accent-soft); color: var(--accent-ink); }
-.x7-file { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 13px; }
-.x7-fn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.x7-flist { max-height: 200px; overflow: auto; }
-.x7-none { padding: 2px 0; }
 .x7-allbar { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 `;
   document.head.appendChild(st);
