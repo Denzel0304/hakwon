@@ -7,17 +7,17 @@
      붙는 곳 = 고등 모의고사 회차만 (교과서·중등 아님)
    · 주제·제목·요지 · 주제문 · 주요 어휘(밑줄) 는 같은 회차의 제목+동반의어 탭(notes.js) 기록에서 읽음 — 없으면 지문만
    · 종이 (지문마다 4쪽, 기준 = 프로젝트 문서 '모의고사 수업용 자료 4종/설계.md' 5·6절)
-       수업용 자료 · 한줄 해석 · 스크램블 · 백지노트
+       수업용 자료 · 한줄 해석 · 배열 서술형 · 백지노트
        같은 종류의 쪽은 회차 안에서 배율 하나 (회차 전체 지문 중 가장 긴 지문에 맞춤 → 몇 지문만 골라도 같은 크기)
        두 단락 지문(41-42)의 수업용 자료만 따로 더 줄여 한 쪽. 머리글(번호·쪽 이름·회차)은 줄이지 않음
-       남는 높이: 수업용 자료 = 줄 사이를 고르게 · 한줄 해석·스크램블 = 쓰는 줄 · 백지노트 = 영어 행간(최대 2.6)
+       남는 높이: 수업용 자료 = 줄 사이를 고르게 · 한줄 해석·배열 서술형 = 쓰는 줄 · 백지노트 = 영어 행간(최대 2.6)
    · 인쇄 창: 범위(위에서 고른 회차 하나의 지문 칩 — 안 고르면 열지 않음, 2026-12-15) · 종류(4종 중 고르기) · 양면 — 틀은 제목+동반의어 인쇄 창 것을 그대로 빌려 씀
    ========================================================= */
 const Lesson4 = {
   FORMAT: 'mg77-jikdok-v1',
   KIND: '#lesson4',
   CIR: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳',
-  KINDS: [['lesson', '수업용 자료'], ['line', '한줄 해석'], ['scr', '스크램블'], ['blank', '백지노트']],
+  KINDS: [['lesson', '수업용 자료'], ['line', '한줄 해석'], ['scr', '배열 서술형'], ['blank', '백지노트']],
   TT_NUM: { basic: '1', synonym: '2', structure: '3' },   // 주제·제목 종류 = 네모 숫자 (학원 프로그램 다른 곳과 같게)
 
   matId: '',
@@ -112,7 +112,7 @@ const Lesson4 = {
     if (!hasNote) h += '<p class="small muted in-tip">이 회차의 제목+동반의어가 없어 주제·제목·주요 어휘·주제문 표시 없이 지문만 나와요. 제목+동반의어 탭에 같은 회차 파일을 올리면 함께 나옵니다.</p>';
     if (!ps.some(p => String(p.num) === this.openNum)) this.openNum = '';
     h += `<div class="in-cards">${ps.map(p => `<button type="button" class="in-card${String(p.num) === this.openNum ? ' on' : ''}" data-l4open="${esc(p.num)}"><b>${esc(p.num)}번</b><span>${p.sentences.length}문장</span></button>`).join('')}</div>`;
-    if (!this.openNum) return h + '<p class="small muted in-tip">번호를 누르면 그 지문의 4쪽(수업용 자료 · 한줄 해석 · 스크램블 · 백지노트)이 아래에 나와요.</p></div>';
+    if (!this.openNum) return h + '<p class="small muted in-tip">번호를 누르면 그 지문의 4쪽(수업용 자료 · 한줄 해석 · 배열 서술형 · 백지노트)이 아래에 나와요.</p></div>';
     return h + `<div class="wx-grp"><div class="wx-gh"><b class="wx-gl">${esc(this.openNum)}번</b><span style="flex:1"></span>
       <button type="button" class="btn sm ghost" data-l4open="${esc(this.openNum)}">접기</button></div><div data-l4spv><div class="wx-pv-empty">미리보기를 만드는 중…</div></div></div></div>`;
   },
@@ -236,7 +236,7 @@ const Lesson4 = {
      종이 (4종) — HTML
      ========================================================= */
   head(m, num, label) {
-    const r = this.rec(m.id), t = (r && r.exam && r.exam.title) || NP.matName(m);   // 파일 속 시험 이름 (없으면 교재 이름)
+    const r = this.rec(m.id), t = String((r && r.exam && r.exam.title) || '').replace(/\s*전국\s*연합\s*학력\s*평가(\s*영어(\s*영역)?)?/g, '').trim() || NP.matName(m);   // 파일 속 시험 이름에서 '전국연합학력평가 영어'는 뺌 (없으면 교재 이름)
     return `<div class="l4-head"><div class="l4-num">${esc(num)}<small>번</small><span class="l4-label">${label}</span></div><div class="l4-exam">${esc(t)}</div></div>`;
   },
   box(cls, cap, legend, inner, inCls) {
@@ -292,7 +292,7 @@ const Lesson4 = {
     const rows = p.sentences.map((s, i) => `<div class="l4-ln${tp.has(i) ? ' l4-tp' : ''}" style="flex-grow:${this.grow(s)}"><div class="l4-le"><span class="l4-sn">${i + 1}</span>${s.chunks.map(c => esc(c[0])).join('<span class="l4-sl"> / </span>')}</div><div class="l4-wr" style="min-height:${this.wrMin(s)}px"></div></div>`).join('');
     return this.box('l4-passage', '문장마다 끊어 읽으며 해석을 써 보세요', '', rows, 'l4-lines');
   },
-  // 3. 스크램블: 끝 문장부호 빼기 · 첫 단어 소문자(고유명사 제외) · 늘 같은 순서(회차·지문·문장으로 씨앗) · 원래 순서와 다르게
+  // 3. 배열 서술형: 끝 문장부호 빼기 · 첫 단어 소문자(고유명사 제외) · 늘 같은 순서(회차·지문·문장으로 씨앗) · 원래 순서와 다르게
   hash(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; },
   scramble(m, p, i, proper) {
     const cks = p.sentences[i].chunks.map(c => c[0]);
@@ -351,7 +351,7 @@ const Lesson4 = {
       ps.forEach(p => {
         const note = this.noteOf(m, p.num), long = p.sentences.some((s, i) => i && s.np);
         [['lesson', 'l4-p1', '수업용 자료', this.pgLesson(m, p, note)], ['line', 'l4-pl', '한줄 해석', this.pgLine(m, p, note)],
-         ['scr', 'l4-pl l4-ps', '스크램블', this.pgScr(m, p, note)], ['blank', 'l4-p2', '백지노트', this.pgBlank(m, p, note)]].forEach(([k, cls, nm, inner]) => {
+         ['scr', 'l4-pl l4-ps', '배열 서술형', this.pgScr(m, p, note)], ['blank', 'l4-p2', '백지노트', this.pgBlank(m, p, note)]].forEach(([k, cls, nm, inner]) => {
           host.insertAdjacentHTML('beforeend', this.sheet(m, p.num, nm, cls, inner));
           items.push({ num: String(p.num), k, grp: k === 'lesson' && long ? 'lesson_long' : k, el: host.lastElementChild });
         });
@@ -418,7 +418,7 @@ const Lesson4 = {
       <aside class="panel pr-side wx-pside">
         ${this.rangeSecHtml(dm)}
         <div class="pr-sec"><h2>종류</h2><div class="np-chips" data-l4ks>${this.kindsHtml()}</div>
-          <p class="pr-hint">지문마다 고른 종류가 이 순서로 나와요: 수업용 자료 → 한줄 해석 → 스크램블 → 백지노트. 글자 크기는 회차마다 정해져서 몇 지문만 골라도 같아요.</p></div>
+          <p class="pr-hint">지문마다 고른 종류가 이 순서로 나와요: 수업용 자료 → 한줄 해석 → 배열 서술형 → 백지노트. 글자 크기는 회차마다 정해져서 몇 지문만 골라도 같아요.</p></div>
         ${this.outputSecHtml(dxHint())}
       </aside>
       <section class="wx-pview"><p class="pr-hint bk-psum" data-ntsum></p><div data-ntpv></div></section>
