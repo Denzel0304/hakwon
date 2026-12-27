@@ -46,6 +46,8 @@ const Vocas = (() => {
   // 시험지 열 이름: 영어 철자 칸은 '단어', 한글 뜻 칸은 '뜻' (혼합은 한 칸에 둘이 섞이므로 '문제', '정답')
   const TEST_HEAD = { ek: ['단어', '뜻'], ke: ['뜻', '단어'], mix: ['문제', '정답'] };
   const BOOK_WIN = 7;                // 시험지 책: 한 회차 최대 과 수
+  const BOOK_W_NEW = 6;              // 시험지 책: 아직 안 나온 단어의 뽑힐 비중
+  const BOOK_W_GAP = [0, 0.05, 0.25, 0.6, 1, 1.3, 1.6];   // 시험지 책: 1회 전 · 2회 전 … 6회 이상 전에 나온 단어의 뽑힐 비중
 
   /* ---------- 종이 전용 글꼴 · CSS (테마와 무관하게 고정) ---------- */
   const PAPER_FONT = `"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",sans-serif`;
@@ -1123,14 +1125,40 @@ const Vocas = (() => {
     for (let s = Math.max(1, N - (BOOK_WIN - 1)); s <= N - 2; s++) wins.push(ds.slice(s, N));
     return wins;
   }
-  // 회차 하나: 50문항(모자라면 범위 안 전체), 항상 랜덤
-  function makeBookTest(book, days, type) {
-    const map = bookMap(book);
+  // 같은 단어인지 비교하는 값 (단어장 등록 때의 중복 검사와 같은 기준)
+  const bookKey = it => coreWord(it.w).toLowerCase();
+  // 뽑힐 비중: 안 나온 단어는 크게, 최근 회차에 나온 단어일수록 작게 (0은 아니라서 가끔은 다시 나옴)
+  //   hist: { no 지금 회차, last: Map(단어 → 마지막으로 나온 회차), used: Set(나온 적 있는 단어장 칸) }
+  function bookWeight(it, hist) {
+    const last = hist.last.get(bookKey(it));
+    if (last === undefined) return BOOK_W_NEW;
+    const gap = hist.no - last;
+    if (!hist.used.has(it) && gap > 3) return BOOK_W_NEW;      // 다른 Day의 같은 단어만 예전에 나왔고 이 칸은 아직 안 나옴
+    return BOOK_W_GAP[Math.min(gap, BOOK_W_GAP.length - 1)];
+  }
+  // 비중에 따라 무작위로 k개
+  function bookPick(list, k, hist) {
+    return list.map(it => ({ it, r: -Math.log(1 - Math.random()) / bookWeight(it, hist) }))
+      .sort((a, b) => a.r - b.r).slice(0, k).map(x => x.it);
+  }
+  // 범위 안 단어를 Day별로. 여러 Day에 같은 단어가 있으면 그중 한 Day에만 남김 (한 시험지에 두 번 나오지 않게)
+  function bookPools(map, days, hist) {
+    const home = new Map();
+    for (const d of shuffle(days)) for (const it of map.get(d)) {
+      const k = bookKey(it), cur = home.get(k);
+      if (!cur || (hist.used.has(cur) && !hist.used.has(it))) home.set(k, it);
+    }
+    return new Map(days.map(d => [d, map.get(d).filter(it => home.get(bookKey(it)) === it)]));
+  }
+  // 회차 하나: 50문항(모자라면 범위 안 전체), 앞 회차(hist)에 나온 단어는 덜 나오게 랜덤
+  function makeBookTest(book, days, type, hist) {
+    const map = bookPools(bookMap(book), days, hist);
     const avail = days.reduce((t, d) => t + map.get(d).length, 0);
     const n = Math.min(TEST_PER_PAGE, avail);
     const alloc = allocate(days.map(d => [d, map.get(d).length]), n);
     let picked = [];
-    for (const d of days) picked = picked.concat(shuffle(map.get(d)).slice(0, alloc.get(d)));
+    for (const d of days) picked = picked.concat(bookPick(map.get(d), alloc.get(d), hist));
+    for (const it of picked) { hist.last.set(bookKey(it), hist.no); hist.used.add(it); }
     picked = shuffle(picked);
     const ekSet = new Set(type === 'mix' ? shuffle(picked.map((_, i) => i)).slice(0, Math.ceil(n / 2)) : []);
     const items = picked.map((it, i) => {
@@ -1190,7 +1218,8 @@ const Vocas = (() => {
       return;
     }
     const type = bf.type;
-    bookDoc = { book: book.name, type, tests: bookWindows(ds).map(days => makeBookTest(book, days, type)) };
+    const hist = { no: 0, last: new Map(), used: new Set() };      // 이 책에서 어느 단어가 몇 회차에 나왔는지
+    bookDoc = { book: book.name, type, tests: bookWindows(ds).map((days, i) => { hist.no = i + 1; return makeBookTest(book, days, type, hist); }) };
     cache.book = '';
     setStatus('book', `${bookDoc.tests.length}회차 · ${TYPE_NAMES[type]} 출제 완료 (시험지 ${bookDoc.tests.length}장 + 답지 ${bookDoc.tests.length}장)`);
     rerender();
