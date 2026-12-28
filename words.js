@@ -354,12 +354,19 @@ const WordBook = {
      N = 단어장의 Day 수 (시험+교재 › 일반 교재, 분류 '단어'의 dayN)
      시작 1 → 끝은 2~7 중 직접 (1-2 … 1-7, N을 넘지 않음)
      시작 2 이상 → 끝은 자동 = 시작+6, 마지막 Day N을 넘지 않음 (2-8, 3-9 … 34-40, 35-40 … 39-40) · 손으로 못 바꿈
-     시작은 N-1까지 · 한 Day만 보는 시험은 없음 */
+     시작은 N-1까지 · 한 Day만 보는 시험은 없음
+     교재에서 '자동 범위 적용'을 해제한 단어장(noAuto) → 시작·끝 모두 직접 (1 ≤ 시작 ≤ 끝 ≤ N, 한 Day만 보는 시험도 됨) */
+  isManual(matId) { const m = matId ? NP.mat(matId) : null; return !!(m && m.noAuto); },
   dayNOf(matId) { const m = matId ? NP.mat(matId) : null; return m && m.type === 'gen' && +m.dayN >= 2 ? +m.dayN : 0; },
   autoTo(from, N) { return from >= 2 && from <= N - 1 ? Math.min(from + 6, N) : ''; },
   // 범위 검사 → 틀리면 안내 문구, 맞으면 ''
-  rangeErr(from, to, N) {
+  rangeErr(from, to, N, manual) {
     if (!(from >= 1)) return '범위 시작을 1 이상의 숫자로 넣으세요';
+    if (manual) {
+      if (!(to >= 1)) return '범위 끝을 1 이상의 숫자로 넣으세요';
+      if (from > to) return '범위의 시작이 끝보다 큽니다';
+      return to > N ? `범위 끝은 ${N} 이하여야 합니다 (마지막 Day ${N})` : '';
+    }
     if (from > N - 1) return `범위 시작은 ${N - 1} 이하여야 합니다 (마지막 Day ${N})`;
     if (from === 1) return to >= 2 && to <= Math.min(7, N) ? '' : `시작이 1이면 끝은 2~${Math.min(7, N)} 중에서 넣으세요`;
     return to === this.autoTo(from, N) ? '' : `범위는 ${from}-${this.autoTo(from, N)} 이어야 합니다`;
@@ -476,6 +483,7 @@ const WordBook = {
     // 범위 규칙의 기준 단어장: 기록에 남은 단어장 → 없으면 그 날 쓰던 단어장 (Day 수가 없으면 범위를 넣을 수 없음)
     const wbk = this.bookOn(sid, d);
     const N = this.dayNOf(matId || (wbk ? wbk.matId : ''));
+    const manual = this.isManual(matId || (wbk ? wbk.matId : ''));      // 자동 범위 적용을 해제한 단어장: 시작·끝 모두 직접
     const noN = N ? '' : (matId || wbk ? '단어장에 Day 수가 없습니다. 시험+교재 › 일반 교재에서 이 단어장의 Day 수를 넣으세요'
       : '학생 › 교재에 진행 중인 단어장이 없습니다. 단어장을 연결해야 범위를 넣을 수 있습니다');
     const st0 = JSON.stringify(st);
@@ -492,8 +500,8 @@ const WordBook = {
     const mk = (kind, rg) => { const t = fill(this.newTry(kind, rg)); t._r0 = ''; return t; };
     const baseOf = (t) => (+t.from > 0 ? { from: +t.from, to: +t.to || +t.from } : null);
     // 시작을 넣으면 끝을 규칙대로 (시작 1: 끝은 직접 · 그 밖: 자동) → 끝 값
-    const toFor = (fromV, toV) => { const f = +fromV; if (!isInt(sv(fromV).trim())) return ''; return f === 1 ? (+toV >= 2 && +toV <= Math.min(7, N) ? toV : '') : this.autoTo(f, N); };
-    const toLock = (fromV) => !N || sv(fromV).trim() !== '1';   // 끝 칸은 시작이 1일 때만 직접 넣음
+    const toFor = (fromV, toV) => { if (manual) return toV; const f = +fromV; if (!isInt(sv(fromV).trim())) return ''; return f === 1 ? (+toV >= 2 && +toV <= Math.min(7, N) ? toV : '') : this.autoTo(f, N); };
+    const toLock = (fromV) => !N || (!manual && sv(fromV).trim() !== '1');   // 끝 칸은 시작이 1일 때만 직접 넣음 (수동 단어장은 늘 직접)
     if (preset) tries.push(mk('re', preset));
     else if (!tries.length) tries.push(mk('new', null));          // 범위는 빈칸으로 시작 (직접 입력)
     const nx = this.nextClass(sid, d);
@@ -522,7 +530,7 @@ const WordBook = {
       else if (isInt(w) && isInt(tt) && +tt >= 1 && +w <= +tt) t.score = +tt - +w;
     };
     const ofTxt = (t) => (t.kind === 're' && isYmd(t.of) && t.of !== d ? `<span class="wt-of">${fmtMD(t.of)} 시험의 재시험</span>` : '');
-    const rngHtml = (i, f) => N ? `<span class="wt-rng"><input type="number" data-fun="nf" data-i="${i}" value="${esc(sv(f.nf))}" min="1" max="${N - 1}" placeholder="시작"> ~ <input type="number" data-fun="nt" data-i="${i}" value="${esc(sv(f.nt))}" min="2" placeholder="끝" ${toLock(f.nf) ? 'readonly tabindex="-1"' : ''}></span>`
+    const rngHtml = (i, f) => N ? `<span class="wt-rng"><input type="number" data-fun="nf" data-i="${i}" value="${esc(sv(f.nf))}" min="1" max="${manual ? N : N - 1}" placeholder="시작"> ~ <input type="number" data-fun="nt" data-i="${i}" value="${esc(sv(f.nt))}" min="${manual ? 1 : 2}" placeholder="끝" ${toLock(f.nf) ? 'readonly tabindex="-1"' : ''}></span>`
       : `<span class="wt-bad">${esc(noN)}</span>`;
     const fuHtml = (t, i) => {
       if (t.fu) return `<div class="wt-fu-done">↳ ${t.fu === 'same' ? '당일 시험을 아래에 추가했습니다' : `${fmtMD(t.fu)} 시험으로 이어서 잡았습니다`}</div>`;
@@ -535,7 +543,7 @@ const WordBook = {
         <div class="wt-seg">${b('same', pass ? '당일 새 시험' : '당일 재시험')}${b('next', nx ? `다음 수업 <small>${fmtMD(nx.date)}</small>` : '다음 수업 없음', !nx)}${b('other', f.tgt === 'other' && f.date ? `다른 날 <small>${fmtMD(f.date)}</small>` : '다른 날')}${b('none', pass ? '안 함' : '나중에')}</div></div>`;
       if (go && !pass) h += `<div class="wt-fu-row"><span class="wt-fu-h"></span><span class="wt-chip re">재 ${esc(this.rangeLabel(baseOf(t) || {}) || '범위 없음')}</span><label class="chk"><input type="checkbox" data-fuw="${i}" ${f.withNew ? 'checked' : ''}>새 시험도 함께</label></div>`;
       if (go && (pass || f.withNew)) h += `<div class="wt-fu-row"><span class="wt-fu-h">${pass ? '범위' : '새 시험'}</span>${rngHtml(i, f)}</div>`;
-      if (go) h += `<div class="wt-fu-note">저장하면 ${fmtMD(f.tgt === 'next' ? nx.date : f.date)} 칸에 예정으로 들어갑니다${pass || f.withNew ? ' (시작만 넣으면 끝은 규칙대로 채워짐 · 비우면 새 시험은 넣지 않음)' : ''}</div>`;
+      if (go) h += `<div class="wt-fu-note">저장하면 ${fmtMD(f.tgt === 'next' ? nx.date : f.date)} 칸에 예정으로 들어갑니다${pass || f.withNew ? ` (${manual ? '시작과 끝을 직접 입력' : '시작만 넣으면 끝은 규칙대로 채워짐'} · 비우면 새 시험은 넣지 않음)` : ''}</div>`;
       return h + '</div>';
     };
     const tryHtml = (t, i) => `<div class="wt-try${t.kind === 're' ? ' re' : ''}" data-i="${i}">
@@ -547,7 +555,7 @@ const WordBook = {
         <label>결과</label><div class="wt-res">${Object.keys(WT_RES).map(k => `<button type="button" data-tres="${i}|${k}" class="r-${k}${t.res === k ? ' on' : ''}">${WT_RES[k]}</button>`).join('')}
           ${WT_RES[t.res] ? `<button type="button" class="wt-clr" data-tclr="${i}" title="결과를 지우고 예정으로">결과 지우기</button>` : ''}</div>
         ${t.res === 'abs' ? '' : `<label class="req">범위</label><div class="wt-line"><input type="number" data-f="from" data-i="${i}" value="${esc(sv(t.from))}" min="1" style="width:76px" ${N ? '' : 'disabled'}>
-          ~ <input type="number" data-f="to" data-i="${i}" value="${esc(sv(t.to))}" min="2" style="width:76px" ${!N ? 'disabled' : toLock(t.from) ? 'readonly tabindex="-1"' : ''}>${N ? `<span class="hint">마지막 Day ${N}</span>` : `<span class="wt-bad">${esc(noN)}</span>`}</div>
+          ~ <input type="number" data-f="to" data-i="${i}" value="${esc(sv(t.to))}" min="${manual ? 1 : 2}" style="width:76px" ${!N ? 'disabled' : toLock(t.from) ? 'readonly tabindex="-1"' : ''}>${N ? `<span class="hint">마지막 Day ${N}</span>` : `<span class="wt-bad">${esc(noN)}</span>`}</div>
         <label>틀린 개수</label><div class="wt-line"><input type="number" data-f="wrong" data-i="${i}" value="${esc(sv(t.wrong))}" min="0" style="width:76px">
           <span class="wt-sc" data-sc="${i}">${scTxt(t)}</span><span class="wt-tot">만점 <input type="number" data-f="total" data-i="${i}" value="${esc(sv(t.total))}" min="1" style="width:62px"></span></div>`}
         <label class="top">메모</label><textarea data-f="memo" data-i="${i}" rows="1">${esc(t.memo || '')}</textarea>
@@ -565,7 +573,7 @@ const WordBook = {
         const fs = sv(t.from).trim(), ts = sv(t.to).trim();
         if (t._typed) {         // 이 창에서 범위를 넣은 시험: 단어장 Day 수로 규칙 검사 (불러온·이어 받은 범위는 그대로 둠)
           if (!N) { toast(`${no}: ${noN}`); return null; }
-          const er = this.rangeErr(isInt(fs) ? +fs : 0, isInt(ts) ? +ts : 0, N);
+          const er = this.rangeErr(isInt(fs) ? +fs : 0, isInt(ts) ? +ts : 0, N, manual);
           if (er) { toast(`${no}: ${er}`); return null; }
         }
         if (fs === '' && !N) { toast(`${no}: ${noN}`); return null; }
@@ -593,7 +601,7 @@ const WordBook = {
         const nr = () => {      // 새 시험 범위: 비우면 '' (안 넣음) · 규칙에 어긋나면 { err }
           const a = sv(f.nf).trim(), z = sv(f.nt).trim();
           if (a === '' || !N) return '';
-          const er = this.rangeErr(isInt(a) ? +a : 0, isInt(z) ? +z : 0, N);
+          const er = this.rangeErr(isInt(a) ? +a : 0, isInt(z) ? +z : 0, N, manual);
           return er ? { err: er } : { from: +a, to: +z };
         };
         const list = [];

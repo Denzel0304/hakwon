@@ -919,6 +919,8 @@ const Exams = {
         <span class="hint">학생 › 교재에서 이 분류 칸에 나옵니다</span></div>
       <label class="req" data-mw>Day 수</label><div class="row" data-mw><input type="text" name="mdayn" value="${esc(m && m.dayN ? String(m.dayN) : '')}" inputmode="numeric" autocomplete="off" style="width:80px" placeholder="예: 40">
         <span class="hint" title="단어 기록에서 시험 범위의 시작만 넣으면 끝이 시험지 책 규칙대로 채워집니다">마지막 Day 번호 · 단어 시험 범위 자동 채우기에 사용</span></div>
+      <label data-mw>시험 범위</label><div class="row" data-mw><label class="chk"><input type="checkbox" name="mauto" ${m && m.noAuto ? '' : 'checked'}>자동 범위 적용</label>
+        <span class="hint">해제하면 단어 기록에서 시작과 끝을 모두 직접 입력합니다</span></div>
       <label class="req" data-mc="exam">종류</label><div class="row" data-mc="exam">${Object.keys(MAT_TYPE).map(k => `<label class="chk"><input type="radio" name="mtype" value="${k}" ${type === k ? 'checked' : ''} ${m ? 'disabled' : ''}>${MAT_TYPE[k]}</label>`).join('')}</div>
       <label class="req" data-mk="mock">모의고사</label><div class="row" data-mk="mock"><input type="number" name="year" min="2000" max="2100" value="${esc(m && m.type === 'mock' ? m.year : now.getFullYear())}" style="width:90px">년
         <select name="month">${Array.from({ length: 12 }, (_, i) => i + 1).map(i => `<option value="${i}" ${(m && m.type === 'mock' ? +m.month : 3) === i ? 'selected' : ''}>${i}월</option>`).join('')}</select>
@@ -1053,7 +1055,8 @@ const Exams = {
               const dn = stripZws($('[name=mdayn]', b).value || '').trim();
               if (!/^\d+$/.test(dn) || +dn < 2) { toast('Day 수를 2 이상의 숫자로 넣으세요'); return false; }
               rec.dayN = +dn;
-            } else delete rec.dayN;
+              if ($('[name=mauto]', b).checked) delete rec.noAuto; else rec.noAuto = true;   // 자동 범위 적용 해제한 단어장만 표시 (없으면 자동)
+            } else { delete rec.dayN; delete rec.noAuto; }
             const noUnit = rec.type === 'gen' && (bc === 'listen' || bc === 'word');   // 듣기·단어: 단위 없음
             if (noUnit) us = JSON.parse(JSON.stringify((m && m.units) || []));   // 다른 분류에서 바꾼 교재의 기존 단위는 건드리지 않음 (새 교재는 없음)
             else if (!us.length) { toast('단위(과·강)를 하나 이상 넣으세요'); return false; }

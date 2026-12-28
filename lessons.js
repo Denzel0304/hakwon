@@ -2434,6 +2434,16 @@ const Makeups = {
   q: '',
   mTog: {},               // 완료 탭: 직접 접거나 편 달 { '탭|2026-12': true/false } (앱을 켜 둔 동안 기억)
   ex: new Set(),          // 완료 탭: 카드로 펼쳐 본 결석 (makeup id)
+  // 처리 필요 탭: 보강일·시간을 고치는 중인 카드 { makeup id: 고치기 전 정렬값 { status, date, time } } — 날짜와 시간이 모두 들어갈 때까지 제자리에 둔다
+  hold: {},
+  onLeave() { this.hold = {}; },
+  // 처리 필요 탭 정렬: 예정 먼저 → 보강일 → 같은 날은 시간 (시간 없으면 그 날의 맨 뒤) → 결석일 최신순
+  openSort(a, b) {
+    const v = (o) => this.hold[this.id(o.l.id, o.s.id)] || { status: o.status, date: (o.mk && o.mk.date) || '', time: (o.mk && o.mk.time) || '' };
+    const x = v(a), y = v(b);
+    return (x.status === 'plan' ? 0 : 1) - (y.status === 'plan' ? 0 : 1) || ko(x.date, y.date)
+      || (x.date ? ko(x.time || '99:99', y.time || '99:99') : 0) || ko(b.l.date, a.l.date);
+  },
   id(lessonId, sid) { return 'M_' + lessonId + '_' + sid; },
   absKey(sid, date) { return 'AB_' + sid + '_' + compactDate(date); },
   // 이 반·날짜·학생의 결석 예정 기록 (없으면 null)
@@ -3200,7 +3210,7 @@ const Makeups = {
     } else {
       list = past.filter(o => (this.tab === 'open' ? ['none', 'plan'].includes(o.status) : mkDone(o.status)))   // 완료 탭: 안내 완료 + 보강 완료
         .filter(o => !q || o.s.name.includes(q) || (o.c && o.c.name.includes(q)));
-      if (this.tab === 'open') list.sort((a, b) => (a.status === 'plan' ? 0 : 1) - (b.status === 'plan' ? 0 : 1) || ko(a.mk && a.mk.date, b.mk && b.mk.date) || ko(b.l.date, a.l.date));
+      if (this.tab === 'open') list.sort((a, b) => this.openSort(a, b));
       else list.sort((a, b) => ko(b.l.date, a.l.date));
       if (!list.length) h += `<div class="panel"><div class="empty">${past.length ? '해당하는 보강이 없습니다.' : '결석 기록이 없습니다.'}</div></div>`;
     }
@@ -3240,11 +3250,17 @@ const Makeups = {
       if (field === 'date' && val && rec.status === 'none') rec.status = 'plan';
       if (field === 'status' && val === 'done' && !rec.date) rec.date = todayStr();
       if (field === 'status' && val === 'none') { rec.date = ''; rec.time = ''; }     // 미지정 → 보강일·시간 비움
+      if (['date', 'time', 'status'].includes(field)) {
+        // 날짜와 시간이 모두 들어간 순간(시간을 고름 · 시간이 먼저 있고 날짜를 고름)에만 자리를 옮기고, 그 전에는 고치기 전 자리에 둔다
+        const k = card.dataset.key;
+        if (rec.date && rec.time && (field === 'time' || (field === 'date' && !cur.date))) delete this.hold[k];
+        else if (!this.hold[k]) this.hold[k] = { status: o.status, date: (o.mk && o.mk.date) || '', time: (o.mk && o.mk.time) || '' };
+      }
       Store.put('makeups', rec);
       if (['date', 'time', 'status'].includes(field) && Store.firstPullDone) this.mkSync();   // 보강 예정 할일을 바로 맞춘다
     };
     main.onclick = async (e) => {
-      const tb = e.target.closest('[data-tab]'); if (tb) { this.tab = tb.dataset.tab; App.render(); return; }
+      const tb = e.target.closest('[data-tab]'); if (tb) { this.tab = tb.dataset.tab; this.hold = {}; App.render(); return; }
       const mh = e.target.closest('[data-mkmon]');          // 달 접기·펼치기
       if (mh) { const m = mh.closest('.co-m'); this.mTog[this.tab + '|' + mh.dataset.mkmon] = !(m && m.classList.contains('on')); App.render(); return; }
       const rw = e.target.closest('[data-mkrow]');          // 한 줄 ↔ 카드
