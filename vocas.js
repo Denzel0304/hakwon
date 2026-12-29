@@ -123,12 +123,10 @@ const Vocas = (() => {
   let ro = null, dropHooked = false;
 
   /* =========================================================
-     DB 해석 (1행 헤더, 2행부터 데이터)
+     DB 해석 (A: Day | B: 영어 | C: 뜻. 1행은 헤더가 있어도 없어도 됨)
      ========================================================= */
   const DAY_RE = /^\s*(day|unit|chapter|lesson)\s*[-_.]?\s*(\d+)\s*$/i;
-  const HANGUL = /[가-힣ㄱ-ㆎ]/;
-  const LATIN = /[A-Za-z]/;
-  // 영어 칸 검사용: [발음], (발음) 같은 괄호 부분을 빼고 본 단어만 남김 (화면 표시는 원래 그대로)
+  // 같은 단어인지 비교할 때(시험지 책): [발음], (발음) 같은 괄호 부분을 빼고 본 단어만 남김 (화면 표시는 원래 그대로)
   function coreWord(w) {
     return w.replace(/\[[^\]]*\]|\([^)]*\)|［[^］]*］|（[^）]*）/g, ' ').replace(/\s+/g, ' ').trim();
   }
@@ -141,24 +139,22 @@ const Vocas = (() => {
     return String(v).trim();
   }
 
-  // DB 형식 검사: 문제가 하나라도 있으면 errors에 담고, 호출한 쪽에서 파일 전체를 거부
+  // DB 형식 검사 (Day 형식 · 빈칸만 봄. B·C열은 적힌 그대로 받고, 같은 단어가 또 있어도 받음): 문제가 하나라도 있으면 errors에 담고, 호출한 쪽에서 파일 전체를 거부
   // (Day당 최소 개수는 암기장에서만 따로 검사)
   function parseRows(rows) {
     const errors = [];
-    const header = (rows[0] || []).slice(0, 3).map(cellStr);
+    // 1행이 'Day 1' 같은 데이터면 헤더 없는 파일 → 1행부터 읽음
+    const noHeader = DAY_RE.test(cellStr((rows[0] || [])[0]));
+    const header = noHeader ? ['없음'] : (rows[0] || []).slice(0, 3).map(cellStr);
     let prefix = null;
     const map = new Map();
 
-    // 헤더 검사: 1행은 데이터가 아니어야 하고, 2행이 첫 데이터여야 함
-    if (DAY_RE.test(header[0] || '')) {
-      errors.push(`1행: 헤더가 없습니다. 1행(A1: "${header[0]}")이 데이터입니다. 1행에 헤더(예: Day | 영어 | 뜻)를 넣어 주세요.`);
-    }
     const a2 = cellStr((rows[1] || [])[0]);
-    if (!DAY_RE.test(a2)) {
-      errors.push(`2행: 첫 데이터가 아닙니다. A2 값이 "${a2 || '(빈칸)'}"입니다. 2행부터 Day 데이터가 시작되어야 합니다.`);
+    if (!noHeader && !DAY_RE.test(a2)) {
+      errors.push(`2행: 첫 데이터가 아닙니다. A2 값이 "${a2 || '(빈칸)'}"입니다. 헤더 다음 행부터 Day 데이터가 시작되어야 합니다.`);
     }
 
-    for (let r = 1; r < rows.length; r++) {
+    for (let r = noHeader ? 0 : 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const a = cellStr(row[0]), w = cellStr(row[1]), m = cellStr(row[2]);
       if (!a && !w && !m) continue;            // 완전히 빈 행은 무시
@@ -174,9 +170,7 @@ const Vocas = (() => {
         errors.push(`${line}행 A열: "${a}" - 앞 행의 "${prefix}"와 다른 이름이 섞여 있습니다.`);
       }
       if (!w) errors.push(`${line}행 B열: 영어 단어가 비어 있습니다.`);
-      else if (HANGUL.test(coreWord(w)) || !LATIN.test(coreWord(w))) errors.push(`${line}행 B열: "${w}"은(는) 영어 단어가 아닙니다. 열 순서(A: Day, B: 영어, C: 뜻)를 확인하세요. (발음은 [ ] 안에 넣으면 됩니다)`);
       if (!m) errors.push(`${line}행 C열: 뜻이 비어 있습니다.`);
-      else if (!HANGUL.test(coreWord(m))) errors.push(`${line}행 C열: "${m}"은(는) 한글 뜻이 아닙니다. 열 순서(A: Day, B: 영어, C: 뜻)를 확인하세요.`);
       const day = parseInt(mt[2], 10);
       if (!map.has(day)) map.set(day, []);
       map.get(day).push({ w, m, line });
@@ -184,16 +178,7 @@ const Vocas = (() => {
 
     const days = [...map.keys()].sort((x, y) => x - y);
     const pfx = prefix || 'Day';
-    if (!days.length && !errors.length) errors.push('데이터가 없습니다. 2행부터 Day 데이터를 넣어 주세요.');
-    for (const d of days) {
-      const list = map.get(d);
-      const seen = new Map();
-      for (const it of list) {
-        const k = coreWord(it.w).toLowerCase();
-        if (seen.has(k)) errors.push(`${it.line}행: ${pfx} ${d}에 "${it.w}" 단어가 중복됩니다. (${seen.get(k)}행과 같음)`);
-        else seen.set(k, it.line);
-      }
-    }
+    if (!days.length && !errors.length) errors.push('데이터가 없습니다. Day 데이터를 넣어 주세요.');
     return { header, prefix: pfx, map, days, errors };
   }
   function dayLabel(d) {
@@ -1365,8 +1350,8 @@ const Vocas = (() => {
     for (let s = Math.max(1, N - (BOOK_WIN - 1)); s <= N - 2; s++) wins.push(ds.slice(s, N));
     return wins;
   }
-  // 같은 단어인지 비교하는 값 (단어장 등록 때의 중복 검사와 같은 기준)
-  const bookKey = it => coreWord(it.w).toLowerCase();
+  // 같은 단어인지 비교하는 값 (괄호 안은 빼고 비교, 전체가 괄호면 그대로)
+  const bookKey = it => (coreWord(it.w) || it.w).toLowerCase();
   // 뽑힐 비중: 안 나온 단어는 크게, 최근 회차에 나온 단어일수록 작게 (0은 아니라서 가끔은 다시 나옴)
   //   hist: { no 지금 회차, last: Map(단어 → 마지막으로 나온 회차), used: Set(나온 적 있는 단어장 칸) }
   function bookWeight(it, hist) {
@@ -1577,7 +1562,7 @@ const Vocas = (() => {
         <div class="vc-lib-top">
           <div>
             <h2>단어장 관리<span class="sub">${list.length ? list.length + '개' : ''}</span></h2>
-            <p class="vc-guide"><b>1행</b> 헤더, <b>2행부터</b> 데이터 (A: Day | B: 영어 | C: 뜻). DB 시트가 없으면 첫 번째 시트를 읽습니다.<br>
+            <p class="vc-guide"><b>A: Day | B: 영어 | C: 뜻</b> (1행 헤더는 없어도 됩니다). DB 시트가 없으면 첫 번째 시트를 읽습니다.<br>
               단어장 이름은 파일 이름으로 정해지고, 같은 이름을 다시 등록하면 덮어씁니다.<br>
               등록한 단어장은 <b>서버에 저장</b>되어 모든 PC에서 똑같이 보입니다.</p>
             <div data-vc-sync style="margin-top:8px">${syncHtml()}</div>
