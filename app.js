@@ -144,6 +144,8 @@ const App = {
       if (!await confirmDlg('이 기기에서 로그아웃할까요?\n다시 열려면 PIN이 필요합니다.' + (n ? `\n(아직 저장되지 않은 변경 ${n}개를 먼저 보냅니다)` : ''), '로그아웃', true)) return;
       const ok = await Store.flush();
       if (!ok && Store.pendingCount() && !await confirmDlg('저장하지 못한 변경이 있습니다. 그래도 로그아웃하면 이 변경은 사라집니다.', '로그아웃', true)) return;
+      const vn = await Vocas.flushSync();     // 단어장: 못 올린 것이 있으면 먼저 올림
+      if (vn && !await confirmDlg(`서버에 저장하지 못한 단어장 변경이 ${vn}개 있습니다. 그래도 로그아웃하면 이 변경은 사라집니다.`, '로그아웃', true)) return;
     }
     const key = Auth.key();
     if (key) { try { await Store.rpc('mg77_logout', { p_key: key }); } catch (_) {} }
@@ -151,7 +153,7 @@ const App = {
     // 이 앱의 저장소만 지운다 (같은 주소의 다른 앱 데이터는 건드리지 않음)
     Object.keys(localStorage).forEach(k => { if (k.startsWith(CFG.PREFIX)) localStorage.removeItem(k); });
     await IDB.destroy();
-    await Vocas.wipe();               // 단어 출제: 이 기기에 등록한 단어장(IndexedDB mg77_voca)도 함께 지움
+    await Vocas.wipe(force);          // 단어 출제: 이 기기의 단어장 사본(IndexedDB mg77_voca)도 함께 지움 (강제 로그아웃이면 못 올린 것만 남김)
     await Banks.wipe();               // 변형문제: 이 PC에 올린 문제 은행(IndexedDB mg77_bank)도 함께 지움
     Store.reset();
     Auth.ok();

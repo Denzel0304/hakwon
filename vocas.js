@@ -3,9 +3,10 @@
    · 탭: 단어장 | 암기장 | 단어 시험 | 학생별 출제 | 시험지 책
    · 화면(설정 상자·미리보기 틀·표)은 style.css 의 테마 변수만 써서 설정 > 테마를 따라간다.
      종이(암기장·시험지·정답지) 색과 모양은 아래 PAPER_CSS 에 고정 → 테마와 상관없이 원본과 똑같이 인쇄된다.
-   · 저장은 이 기기에만:
-       단어장 → IndexedDB 'mg77_voca' (로그아웃하면 app.js 가 Vocas.wipe() 로 함께 지움)
-       설정·학생 목록 → localStorage mg77_voca_* (mg77_ 접두사 → 로그아웃하면 함께 지워짐)
+   · 저장:
+       단어장 → 서버(mg77_files) + 이 기기 사본 IndexedDB 'mg77_voca' (자동 동기화, 2026-12-29 · 로그아웃하면 app.js 가 Vocas.wipe() 로 사본만 지움)
+       단어장 순서 → 동기화 저장(meta 'VOCA_ORDER')
+       설정·학생 목록 (이 기기에만) → localStorage mg77_voca_* (mg77_ 접두사 → 로그아웃하면 함께 지워짐)
    · 인쇄는 다른 화면(출석부·단어 기록·표지+양식)과 같은 방식: 숨은 iframe 에 종이만 넣고 그 iframe 을 인쇄
    · 엑셀 해석(SheetJS, xlsx.js)은 단어장을 등록할 때만 불러온다
    ========================================================= */
@@ -20,6 +21,8 @@ const Vocas = (() => {
   const LS_SET = 'mg77_voca_set';
   const LS_SLOTS = 'mg77_voca_slots';
   const LS_ORDER = 'mg77_voca_order';      // 단어장 순서 (단어장 탭에서 끌어서 정함)
+  const LS_SYNC = 'mg77_voca_sync';        // 서버 동기화: 처음 맞추기를 끝냈는지 · 서버와 같다고 확인한 내용
+  const LS_DEL = 'mg77_voca_del';          // 아직 서버에 보내지 못한 지움 { 이름: 지운 시각 }
   const IDB_NAME = 'mg77_voca';
   const XLSX_SRC = 'xlsx.js?v=0.18.5';
 
@@ -108,7 +111,7 @@ const Vocas = (() => {
   let slots = loadSlots();
   let bookOrder = loadBookOrder();
   let books = new Map();
-  let loaded = false, loadP = null, storeOk = true;
+  let loaded = false, loadP = null, storeOk = true, loadErr = false;
   const memo = { book: '', db: null, day: '', cur: null, mode: 'day', range: '' };   // mode: day(Day 하나) | range(범위)
   const tf = { book: '', range: '', count: '50', type: 'ek' };
   let testDoc = null;
@@ -493,6 +496,7 @@ const Vocas = (() => {
   }
   function saveBookOrder() {
     try { localStorage.setItem(LS_ORDER, JSON.stringify(bookOrder)); } catch (e) {}
+    Store.put('meta', { id: ORDER_ID, kind: 'vocaorder', names: bookOrder, updatedAt: new Date().toISOString() });   // 모든 기기에 같은 순서
   }
 
   // 단어장 저장소 (IndexedDB, 실패하면 이번 창에서만 유지)
@@ -544,7 +548,7 @@ const Vocas = (() => {
   function bookPerDay(book) { return perDayText(book.days.map(x => x[1].length)); }
   // 단어장 순서: 단어장 탭에서 끌어서 정한 순서. 순서에 없는 단어장(새로 등록 등)은 맨 뒤에 이름순
   function sortedBooks() {
-    const pos = new Map(bookOrder.map((n, i) => [n, i]));
+    const pos = new Map(curOrder().map((n, i) => [n, i]));
     return [...books.values()].sort((a, b) => {
       const pa = pos.has(a.name) ? pos.get(a.name) : Infinity, pb = pos.has(b.name) ? pos.get(b.name) : Infinity;
       return pa !== pb ? pa - pb : a.name.localeCompare(b.name, 'ko');
@@ -555,12 +559,243 @@ const Vocas = (() => {
     loadP = (async () => {
       storeOk = await store.open();
       let list = [];
-      if (storeOk) { try { list = (await store.all()) || []; } catch (e) { list = []; } }
+      if (storeOk) { try { list = (await store.all()) || []; } catch (e) { list = []; loadErr = true; } }
       books = new Map(list.map(b => [b.name, b]));
       loaded = true;
     })();
     return loadP;
   }
+
+  /* =========================================================
+     단어장 서버 동기화 (2026-12-29)
+     · 서버 표 mg77_files 를 변형 문제와 같이 씀 (area 'rec', id = 'V|' + 단어장 이름, 내용 = json 을 gzip) — sync.js 는 'V|' 를 건너뜀
+     · 서버가 원본, 기기는 사본. Store 가 서버 변경을 받을 때마다 Sync.onPull → Vocas.onPull 이 부름 (어느 화면이든)
+         한쪽에만 있음 → 올리거나 받음 / 둘 다 있고 내용 다름 → 나중에 등록한 쪽
+         이 기기에서 처음 맞출 때만: 내용이 다르면 이 기기 것을 '이름 (2)' 로 남기고 서버 것을 받음, 서버에서 지운 것도 이 기기 것을 남김
+     · 지움 → 모든 기기에서 지움 (서버 휴지통 30일). 못 보낸 지움은 LS_DEL 에 두고 다음에 다시
+     · 순서 → 동기화 저장(meta 'VOCA_ORDER')
+     ========================================================= */
+  const ORDER_ID = 'VOCA_ORDER';
+  const vs = { srv: new Map(), since: null, listed: false, p: null, again: false, t: null, err: '', at: 0, gen: 0, meta: loadSyncMeta() };
+  const hashes = new WeakMap();
+  const rid = (name) => 'V|' + name;
+  const tOf = (s) => { const t = Date.parse(s || ''); return isNaN(t) ? 0 : t; };
+
+  // { done: 처음 맞추기를 끝냄, sent: { 이름: 서버와 같다고 확인한 내용 지문 } }
+  function loadSyncMeta() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LS_SYNC) || 'null');
+      if (o && o.sent) return { done: !!o.done, sent: o.sent };
+    } catch (e) {}
+    return { done: false, sent: {} };
+  }
+  function saveSyncMeta() { try { localStorage.setItem(LS_SYNC, JSON.stringify(vs.meta)); } catch (e) {} }
+  function loadDels() { try { return JSON.parse(localStorage.getItem(LS_DEL) || '{}') || {}; } catch (e) { return {}; } }
+  function setDel(name, at) {
+    const d = loadDels();
+    if (at) d[name] = at; else delete d[name];
+    try { if (Object.keys(d).length) localStorage.setItem(LS_DEL, JSON.stringify(d)); else localStorage.removeItem(LS_DEL); } catch (e) {}
+  }
+  // 내용 지문: 단어 내용만 비교 (등록일·파일 이름, 화면용 _map 은 뺌)
+  function bookHash(b) {
+    let h = hashes.get(b);
+    if (!h) {
+      const s = JSON.stringify([b.prefix, b.days]);
+      h = Sync.fnv(s, 2166136261).toString(36) + '.' + Sync.fnv(s, 3141592653).toString(36) + '.' + s.length.toString(36);
+      hashes.set(b, h);
+    }
+    return h;
+  }
+  // 등록·지움 시각: 기기끼리 시계가 조금 달라도 지금 알고 있는 것보다는 늘 나중
+  function stampFor(name) {
+    const row = vs.srv.get(rid(name)), b = books.get(name);
+    return new Date(Math.max(Date.now(), row ? tOf(row.at) + 1 : 0, b ? tOf(b.savedAt) + 1 : 0)).toISOString();
+  }
+  function unsentNames() { return [...books.values()].filter(b => vs.meta.sent[b.name] !== bookHash(b)).map(b => b.name); }
+  // 내용이 바뀌거나 지워진 단어장으로 만든 출제는 비움 (등록·삭제 때와 같음)
+  function dropDocs(name) {
+    if (memo.book === name) { if (!books.has(name)) memo.book = ''; clearMemo(); }
+    if (testDoc && testDoc.book === name) resetTest();
+    if (bookDoc && bookDoc.book === name) resetBook();
+    if (stuDocs && stuDocs.some(d => d.test.book === name)) { stuDocs = null; cache.stu = ''; }
+  }
+  function syncSoon(ms) { clearTimeout(vs.t); vs.t = setTimeout(() => syncRun(), ms == null ? 200 : ms); }
+  function syncRun() {
+    if (vs.p) { vs.again = true; return vs.p; }
+    if (!Auth.key()) return Promise.resolve();
+    clearTimeout(vs.t);
+    const gen = vs.gen;
+    const p = (async () => {
+      let changed = false;
+      try {
+        vs.err = '';
+        for (let i = 0; i < 5; i++) {
+          vs.again = false;
+          if (await syncOnce(gen)) changed = true;
+          if (!vs.again || gen !== vs.gen) break;
+        }
+        if (gen === vs.gen) vs.at = Date.now();
+      } catch (e) {
+        if (gen === vs.gen) {
+          vs.err = (e && e.message) || '알 수 없는 오류';
+          if (Auth.key() && vs.err !== '인증 오류') syncSoon(60000);     // 1분 뒤 다시
+          changed = true;
+        }
+      }
+      if (gen !== vs.gen) return;                                        // 그 사이 로그아웃함
+      vs.p = null;
+      paintSync();
+      if (changed && App.page === 'vocas') {
+        if (App.isEditingMain() || $('#main .dragging')) App._needRender = true;
+        else App.render();
+      }
+    })();
+    if (gen === vs.gen) vs.p = p;
+    paintSync();
+    return p;
+  }
+  // 한 번 맞추기 → 이 기기의 단어장이 바뀌었으면 true
+  async function syncOnce(gen) {
+    const gone = () => gen !== vs.gen;
+    await loadBooks();
+    if (gone()) return false;
+    if (loadErr) throw new Error('이 PC의 단어장 저장소를 읽지 못했습니다');
+    vs.meta = loadSyncMeta();
+    syncOrder();
+    // 1) 서버 목록 (처음엔 전부, 그 뒤로는 바뀐 것만 — 10초 겹쳐서)
+    const ls = await Sync.call('mg77_files_list', { p_since: vs.since ? new Date(tOf(vs.since) - 10000).toISOString() : null });
+    if (gone()) return false;
+    if (!ls.ok) throw new Error('서버 목록을 받지 못했습니다');
+    (ls.rows || []).forEach(r => { if (String(r.id).startsWith('V|')) vs.srv.set(r.id, r); });
+    vs.since = ls.now || vs.since; vs.listed = true;
+    let changed = false;
+    const first = !vs.meta.done, sent = vs.meta.sent;
+    // 2) 이 기기에서 지운 것 → 서버로
+    const dels = loadDels();
+    for (const name of Object.keys(dels)) {
+      const L = books.get(name);
+      if (L && tOf(L.savedAt) > tOf(dels[name])) { setDel(name, null); continue; }      // 지운 뒤 다시 등록함
+      const row = vs.srv.get(rid(name));
+      if (row && !row.x) {
+        const res = await Sync.call('mg77_files_del', { p_ids: [rid(name)], p_at: dels[name] });
+        if (gone()) return changed;
+        if (!res.ok) throw new Error('서버에서 지우지 못했습니다');
+        if (res.n) vs.srv.set(row.id, Object.assign({}, row, { x: true, at: dels[name], h: '' }));
+      }
+      if (loadDels()[name] === dels[name]) setDel(name, null);
+    }
+    // 3) 비교
+    const down = [], up = [], rm = [], copies = [];
+    const pend = loadDels();
+    vs.srv.forEach(row => {
+      const name = row.id.slice(2), L = books.get(name);
+      if (pend[name]) return;
+      if (row.x) {
+        if (L) { if (first || !sent[name] || tOf(L.savedAt) > tOf(row.at)) up.push(name); else rm.push({ name, h: bookHash(L) }); }
+        return;
+      }
+      if (!L) { down.push({ row, name, h: null }); return; }
+      const h = bookHash(L);
+      if (h === row.h) { sent[name] = h; return; }
+      if (first) { copies.push(L); down.push({ row, name, h }); }
+      else if (tOf(L.savedAt) > tOf(row.at)) up.push(name);
+      else down.push({ row, name, h });
+    });
+    books.forEach((b, name) => { if (!vs.srv.has(rid(name)) && !pend[name]) up.push(name); });
+    // 4) 처음 맞출 때 이름은 같은데 내용이 다른 것 → 이 기기 것을 '이름 (2)' 로 남김
+    const kept = [];
+    for (const L of copies) {
+      const h = bookHash(L);
+      for (let i = 2; ; i++) {
+        const nm = `${L.name} (${i})`, b = books.get(nm), row = vs.srv.get(rid(nm));
+        if ((b && bookHash(b) === h) || (!b && row && !row.x && row.h === h)) break;     // 같은 내용이 이미 있음
+        if (b || (row && !row.x)) continue;
+        const nb = cleanBook(L, nm);
+        await store.put(nb);
+        if (gone()) return changed;
+        books.set(nm, nb); up.push(nm); kept.push(nm); changed = true;
+        break;
+      }
+    }
+    if (kept.length) {
+      setStatus('lib', `이름은 같은데 내용이 다른 단어장이 있어, 이 PC에 있던 것을 “${kept.join('”, “')}”(으)로 남겼습니다. 필요 없으면 삭제하세요.`);
+      toast(`내용이 다른 같은 이름 단어장 ${kept.length}개를 “(2)”로 남겼어요`);
+    }
+    // 5) 서버에서 지운 것 → 이 기기에서도
+    for (const { name, h } of rm) {
+      const cur = books.get(name);
+      if (!cur || bookHash(cur) !== h) continue;
+      await store.del(name);
+      if (gone()) return changed;
+      books.delete(name); delete sent[name]; dropDocs(name); changed = true;
+    }
+    // 6) 받기
+    for (let i = 0; i < down.length; i += 20) {
+      const part = down.slice(i, i + 20);
+      const res = await Sync.call('mg77_files_get', { p_ids: part.map(d => d.row.id) });
+      if (gone()) return changed;
+      if (!res.ok) throw new Error('서버에서 받지 못했습니다');
+      const got = new Map((res.rows || []).map(r => [r.id, r]));
+      for (const d of part) {
+        const g = got.get(d.row.id);
+        if (!g) continue;                                                // 그 사이 지워짐 → 다음 목록에서
+        let rec = null;
+        try { rec = JSON.parse(new TextDecoder('utf-8').decode(await Sync.open(g))); } catch (e) { rec = null; }
+        if (gone()) return changed;
+        if (!rec || rec.name !== d.name || !Array.isArray(rec.days)) throw new Error(`“${d.name}” 단어장을 읽지 못했습니다`);
+        const cur = books.get(d.name);
+        if ((cur ? bookHash(cur) : null) !== d.h || loadDels()[d.name]) { vs.again = true; continue; }    // 그 사이 이 기기에서 바뀜
+        const nb = cleanBook(rec, d.name);
+        await store.put(nb);
+        if (gone()) return changed;
+        books.set(d.name, nb); sent[d.name] = bookHash(nb); dropDocs(d.name); changed = true;
+        vs.srv.set(d.row.id, Object.assign({}, vs.srv.get(d.row.id) || d.row, { h: g.h, at: g.at, x: false }));
+      }
+      saveSyncMeta();
+    }
+    // 7) 올리기
+    let nUp = 0;
+    for (const name of up) {
+      const b = books.get(name);
+      if (!b) continue;
+      const h = bookHash(b), json = new TextEncoder().encode(JSON.stringify(cleanBook(b, name)));
+      let data = json, enc = 'raw';
+      if (Sync.canZ()) { data = await Sync.pipe(json, new CompressionStream('gzip')); enc = 'gz'; }
+      const res = await Sync.call('mg77_files_put', { p_id: rid(name), p_area: 'rec', p_mat: '', p_name: `단어장 — ${name}`, p_kind: '#voca',
+        p_at: b.savedAt, p_h: h, p_n: json.length, p_enc: enc, p_b64: Sync.b64(data), p_force: false });
+      if (gone()) return changed;
+      if (!res.ok) {
+        if (res.reason === 'newer') { vs.again = true; continue; }        // 서버 쪽이 더 나중 → 한 번 더 비교해서 받음
+        throw new Error(`서버에 올리지 못했습니다 (${res.reason || '알 수 없음'})`);
+      }
+      vs.srv.set(rid(name), { id: rid(name), a: 'rec', at: b.savedAt, h, x: false });
+      sent[name] = h; saveSyncMeta(); nUp++;
+    }
+    Object.keys(sent).forEach(n => { if (!books.has(n)) delete sent[n]; });
+    if (!vs.again) vs.meta.done = true;
+    saveSyncMeta();
+    if (first && nUp) toast(`이 PC의 단어장 ${nUp}개를 서버에 올렸어요. 이제 다른 PC에서도 보여요.`);
+    return changed;
+  }
+  function cleanBook(b, name) {
+    return { name, fileName: b.fileName, sheetName: b.sheetName, prefix: b.prefix, header: b.header, days: b.days, total: b.total, savedAt: b.savedAt };
+  }
+  // 순서: 서버에 있으면 서버 것, 없으면 이 기기에서 정해 둔 순서를 올림
+  function syncOrder() {
+    if (Store.firstPullDone && bookOrder.length && !Store.get('meta', ORDER_ID)) saveBookOrder();
+  }
+  function curOrder() {
+    const r = Store.get('meta', ORDER_ID);
+    return r && Array.isArray(r.names) ? r.names : bookOrder;
+  }
+  function syncHtml() {
+    let s;
+    if (vs.err) s = `<button type="button" class="x7-sst bad x7-retry" data-act="lib-sync" title="누르면 다시 해요">⚠ 서버 동기화 실패 — ${esc(vs.err)} (다시)</button>`;
+    else if (vs.p || !vs.at) s = '<span class="x7-sst soft">↻ 서버와 맞추는 중…</span>';
+    else { const t = new Date(vs.at); s = `<span class="x7-sst ok" title="단어장은 서버에 저장되어 모든 PC에서 자동으로 같아져요">✓ 서버 동기화됨 ${pad(t.getHours())}:${pad(t.getMinutes())}</span>`; }
+    return s + ' <button type="button" class="btn sm ghost" data-act="lib-trash" title="지우거나 바뀐 단어장·변형 문제 자료 · 30일 보관 · 되살리기">휴지통</button>';
+  }
+  function paintSync() { const el = $('#main [data-vc-sync]'); if (el) el.innerHTML = syncHtml(); }
 
   /* =========================================================
      엑셀 라이브러리 (등록할 때만 불러옴)
@@ -614,8 +849,10 @@ const Vocas = (() => {
         }
         if (books.has(name) && !await confirmDlg(`“${name}” 단어장이 이미 있습니다. 덮어쓸까요?\n(이 단어장을 쓰는 학생 목록은 그대로 연결됩니다)`, '덮어쓰기')) continue;
         const book = bookFromParsed(name, file.name, sheetName, parsed);
+        book.savedAt = stampFor(name);
         await store.put(book);
         books.set(name, book);
+        setDel(name, null);
         if (memo.book === name) clearMemo();        // 내용이 바뀐 단어장으로 만든 출제는 비움
         if (testDoc && testDoc.book === name) resetTest();
         if (bookDoc && bookDoc.book === name) resetBook();
@@ -625,7 +862,7 @@ const Vocas = (() => {
         fails.push({ file: file.name, errors: ['엑셀 파일을 읽지 못했습니다: ' + err.message] });
       }
     }
-    if (added) { setStatus('lib', `단어장 ${added}개를 등록했습니다.`); toast(`단어장 ${added}개를 등록했습니다`); }
+    if (added) { syncSoon(); setStatus('lib', `단어장 ${added}개를 등록했습니다.`); toast(`단어장 ${added}개를 등록했습니다`); }
     rerender();
     if (fails.length) {
       const errs = fails.length === 1 ? fails[0].errors : fails.flatMap(f => f.errors.map(e => `[${f.file}] ${e}`));
@@ -633,10 +870,12 @@ const Vocas = (() => {
     }
   }
   async function deleteBook(name) {
-    if (!await confirmDlg(`“${name}” 단어장을 삭제할까요?`, '삭제', true)) return;
+    if (!await confirmDlg(`“${name}” 단어장을 삭제할까요?\n모든 PC에서 지워지고, 휴지통에 30일 동안 보관됩니다.`, '삭제', true)) return;
+    setDel(name, stampFor(name));
     try { await store.del(name); } catch (e) {}
     books.delete(name);
-    if (bookOrder.includes(name)) { bookOrder = bookOrder.filter(n => n !== name); saveBookOrder(); }
+    syncSoon();
+    if (curOrder().includes(name)) { bookOrder = curOrder().filter(n => n !== name); saveBookOrder(); }
     if (memo.book === name) { memo.book = ''; clearMemo(); }
     if (testDoc && testDoc.book === name) resetTest();
     if (bookDoc && bookDoc.book === name) resetBook();
@@ -1026,9 +1265,10 @@ const Vocas = (() => {
     makeSortable(list, 'tr[data-book]', els => {
       const next = els.map(el => el.dataset.book);
       if (next.join('\n') !== sortedBooks().map(b => b.name).join('\n')) {
-        bookOrder = next;
+        bookOrder = next.concat(curOrder().filter(n => !next.includes(n)));   // 아직 받지 못한 단어장의 자리도 남겨 둠
         saveBookOrder();
       }
+      if (App._needRender) setTimeout(() => App.flushRender(), 0);      // 끄는 동안 미뤄 둔 다시 그리기
     });
   }
   function onSlotInput(e) {
@@ -1339,7 +1579,8 @@ const Vocas = (() => {
             <h2>단어장 관리<span class="sub">${list.length ? list.length + '개' : ''}</span></h2>
             <p class="vc-guide"><b>1행</b> 헤더, <b>2행부터</b> 데이터 (A: Day | B: 영어 | C: 뜻). DB 시트가 없으면 첫 번째 시트를 읽습니다.<br>
               단어장 이름은 파일 이름으로 정해지고, 같은 이름을 다시 등록하면 덮어씁니다.<br>
-              등록한 단어장은 <b>이 기기(브라우저)에만</b> 저장되며, 로그아웃하면 함께 지워집니다.</p>
+              등록한 단어장은 <b>서버에 저장</b>되어 모든 PC에서 똑같이 보입니다.</p>
+            <div data-vc-sync style="margin-top:8px">${syncHtml()}</div>
           </div>
           <div class="vc-drop" data-vc-drop tabindex="0" role="button"><b>단어장 등록</b><small>엑셀 파일을 누르거나 끌어다 놓으세요</small></div>
         </div>
@@ -1545,6 +1786,7 @@ const Vocas = (() => {
     render(main) {
       ensureCss();
       hookDrop();
+      if (!vs.at && !vs.p && !vs.err) syncSoon();      // 아직 서버와 맞춘 적이 없으면
       if (!loaded) loadBooks().then(() => { if (App.page === 'vocas' && !App.isEditingMain()) App.render(); });
       if (loaded) fixDefaults();
       const tabs = `<div class="tabs">${TABS.map(([k, v]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'active' : ''}">${v}</button>`).join('')}</div>`;
@@ -1573,8 +1815,29 @@ const Vocas = (() => {
 
     onLeave() { if (ro) ro.disconnect(); },
 
+    // 서버 변경을 받을 때마다 (sync.js 의 onPull · 휴지통 되살리기가 부름)
+    onPull() { if (Auth.key()) syncSoon(); },
+    // 로그아웃 전에 (app.js): 못 올린 단어장·지움을 먼저 보내고, 그래도 남은 개수를 돌려줌
+    async flushSync() {
+      await loadBooks();
+      if (loadErr) return 0;
+      await syncRun();
+      return unsentNames().length + Object.keys(loadDels()).length;
+    },
+
     // 로그아웃: 이 기기의 단어장 · 출제 상태를 모두 지움 (localStorage 의 mg77_voca_* 는 app.js 가 접두사로 지움)
-    async wipe() {
+    // keepUnsent (인증 오류로 저절로 로그아웃될 때): 서버에 못 올린 단어장만 이 기기에 남겨 두고, 다음에 로그인하면 올림
+    async wipe(keepUnsent) {
+      let keep = [];
+      if (keepUnsent) {
+        await loadBooks();
+        keep = store.ok ? unsentNames() : [];
+        if (keep.length) for (const n of [...books.keys()]) if (!keep.includes(n)) { try { await store.del(n); } catch (e) {} }
+      }
+      clearTimeout(vs.t);
+      vs.gen++;
+      Object.assign(vs, { srv: new Map(), since: null, listed: false, p: null, again: false, err: '', at: 0, meta: { done: false, sent: {} } });
+      loadErr = false;
       try { if (store.db) store.db.close(); } catch (e) {}
       store.db = null; store.ok = false;
       books = new Map(); loaded = false; loadP = null; storeOk = true;
@@ -1586,6 +1849,7 @@ const Vocas = (() => {
       Object.keys(cache).forEach(c => { cache[c] = ''; });
       Object.keys(stat).forEach(k => { stat[k] = null; });
       tab = 'test';
+      if (keep.length) return;
       await new Promise(res => {
         try {
           const rq = indexedDB.deleteDatabase(IDB_NAME);
@@ -1620,6 +1884,8 @@ const Vocas = (() => {
       else if (a === 'stu-import') $('[data-vc-import]', main).click();
       else if (a === 'book-make') runBook();
       else if (a === 'book-print') printBook(b.dataset.what);
+      else if (a === 'lib-sync') syncRun();
+      else if (a === 'lib-trash') Sync.trashDlg();
     },
 
     onInput(e, main) {

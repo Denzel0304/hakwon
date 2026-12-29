@@ -11,6 +11,7 @@
          서버에서 지움 → 이 PC에서도 지움 (이 PC 쪽이 지운 뒤에 고친 것이면 다시 올림)
        이 PC에서 지움 → 서버에 지움을 보냄 (보내지 못하면 'mg77_fsync_del' 에 남겨 두고 다음에 다시)
        내용 비교는 at · updatedAt 을 뺀 내용 지문(hash)
+   · 같은 표의 id 'V|' + 이름 = 학생 › 단어 출제의 단어장 — 여기서는 건너뛰고 vocas.js 가 따로 맞춤 (2026-12-29). 휴지통은 같이 씀
    · 휴지통: 지우거나 다른 내용으로 바뀐 것은 서버 휴지통에 30일 (되살리기 가능)
    · Banks.dbPut / dbDel 이 touch(), Banks.load 가 schedule(), Banks.wipe 가 reset(), Store.pull 이 onPull() 을 부른다
    · 화면: 변형 문제 제목 오른쪽 상태 + [서버 자료관리] (headHtml) → 큰 창 하나에서 모두 관리 (manage)
@@ -123,7 +124,10 @@ const Sync = {
   },
   schedule(ms) { clearTimeout(this._t); this._t = setTimeout(() => this.run(), ms == null ? 800 : ms); },
   // Store.pull 이 서버 변경을 받을 때마다 (다른 기기에서 올리거나 지운 것을 알아챔)
-  onPull() { if (Banks.loaded && !Banks.loadErr && Auth.key()) this.schedule(200); },
+  onPull() {
+    if (typeof Vocas !== 'undefined' && Vocas.onPull) Vocas.onPull();   // 단어장 (vocas.js)
+    if (Banks.loaded && !Banks.loadErr && Auth.key()) this.schedule(200);
+  },
 
   async run() {
     if (!Auth.key() || !Banks.loaded || Banks.loadErr) return;
@@ -172,7 +176,7 @@ const Sync = {
     // 2) 비교
     const down = [], up = [], rm = [];
     this.srv.forEach(row => {
-      if (row.a !== 'rec') return;
+      if (row.a !== 'rec' || !String(row.id).startsWith('R|')) return;   // 'V|' = 단어장 (vocas.js 가 맞춤)
       const key = row.id.slice(2), L = files.get(key);
       if (dels[key]) return;
       if (row.x) {
@@ -486,6 +490,7 @@ const Sync = {
             this.tn = rows.length;
             b.innerHTML = body();
             this.schedule(10);
+            if (typeof Vocas !== 'undefined' && Vocas.onPull) Vocas.onPull();   // 단어장을 되살린 경우
           } catch (er) { x.disabled = false; alertDlg('되살리지 못했습니다', (er && er.message) || String(er)); }
         });
       },
