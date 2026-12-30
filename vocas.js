@@ -42,6 +42,7 @@ const Vocas = (() => {
   const TEST_ROWS = 25;              // 좌우 각 25줄
   const TEST_ROW_H = (PAGE_CONTENT_H - HEAD_H - 3 - 8 - 3 - 6.5 - 4) / TEST_ROWS;
   const TEST_FONT_PT = 12;
+  const TEST_COPY_MAX = 50;          // 단어 시험: 한 번에 만들 수 있는 최대 부수 (부마다 다른 시험지)
   const TEST_COL_NO = 8;             // 번호 칸(mm). 문제·답 칸은 단어장 전체 글자 길이로 자동 계산 (testWidths)
   const TEST_Q_ROOM = 3;             // 시험지: 가장 긴 문제 글자 뒤에 둘 여유(mm), 나머지는 답 칸
   const TEST_Q_MIN = 0.30, TEST_Q_MAX = 0.55;   // 시험지: 문제 칸 비율 범위 (답 칸이 너무 넓거나 좁아지지 않게)
@@ -113,7 +114,7 @@ const Vocas = (() => {
   let books = new Map();
   let loaded = false, loadP = null, storeOk = true, loadErr = false;
   const memo = { book: '', db: null, day: '', cur: null, mode: 'day', range: '' };   // mode: day(Day 하나) | range(범위)
-  const tf = { book: '', range: '', count: '50', type: 'ek' };
+  const tf = { book: '', range: '', count: '50', copies: '1', type: 'ek' };
   let testDoc = null;
   let stuDocs = null;
   const bf = { book: '', type: 'ek', mode: 'split' };
@@ -1069,7 +1070,7 @@ const Vocas = (() => {
   /* =========================================================
      단어 시험: 그리기 (50칸 고정 양식)
      ========================================================= */
-  // t 에 더 넣을 수 있는 것 (제목+동반의어 시험이 씀 · 없으면 예전 그대로): label(왼쪽 위 제목), date('' = 빈칸), info{ lab, val, cols[8칸 %] }(첫 칸 이름·값·칸 너비), 문항 mk(단어 칸 앞 번호 표시)
+  // t 에 더 넣을 수 있는 것 (제목+동반의어 시험이 씀 · 없으면 예전 그대로): label(왼쪽 위 제목), date('' = 빈칸), info{ lab, val, cols[8칸 %] }(첫 칸 이름·값·칸 너비), 문항 mk(단어 칸 앞 번호 표시), no(몇 번째 시험지인지 → 오른쪽 위 'N번')
   function testPageHTML(t, name, pageIdx, pages, isKey) {
     const w = t.cw[isKey ? 'key' : 'test'];
     // 번호가 세 자리 이상이면 번호 칸을 넓히고 그만큼 답 칸에서 뺌 (127이 잘리지 않게)
@@ -1089,7 +1090,7 @@ const Vocas = (() => {
     const part = pages > 1 ? `<span class="part">(${pageIdx + 1}/${pages})</span>` : '';
     const inf = t.info || { lab: '범위', val: t.range, cols: [8, 24, 8, 18, 8, 16, 8, 10] };
     return `<div class="vc-page${isKey ? ' vc-key' : ''}">
-      <div class="vc-ph${t.label ? ' vc-ph2' : ''}"><div class="lab">${isKey ? '정답지' : esc(t.label || '단어 시험')}</div><div class="ttl">${esc(t.book)}</div><div class="day">${part}</div></div>
+      <div class="vc-ph${t.label ? ' vc-ph2' : ''}"><div class="lab">${isKey ? '정답지' : esc(t.label || '단어 시험')}</div><div class="ttl">${esc(t.book)}</div><div class="day">${t.no ? `${t.no}번${part ? ' ' : ''}` : ''}${part}</div></div>
       <table class="vc-tinfo"><colgroup>${inf.cols.map(x => `<col style="width:${x}%">`).join('')}</colgroup>
         <tr><th>${esc(inf.lab)}</th><td>${esc(inf.val)}</td><th>이름</th><td>${esc(name || '')}</td><th>날짜</th><td>${esc(t.date == null ? todayText() : t.date)}</td><th>점수</th><td class="sc">/ ${t.n}</td></tr></table>
       <div class="vc-sec vc-tsec"><table style="--rh:${TEST_ROW_H.toFixed(3)}mm;--fs:${TEST_FONT_PT}pt">
@@ -1109,6 +1110,15 @@ const Vocas = (() => {
     }
     return padDuplex(testPages) + (settings.answer ? padDuplex(keyPages) : '');
   }
+  // 단어 시험 탭: 1부면 예전 그대로, 여러 부면 시험지 1~N번 → 정답지 1~N번 (양면이면 부마다 새 종이에서 시작)
+  function testSetsHTML(sets) {
+    if (sets.length === 1) return testDocHTML(sets[0], '');
+    const group = isKey => sets.map(t => {
+      const pages = Math.ceil(t.n / TEST_PER_PAGE);
+      return padDuplex(Array.from({ length: pages }, (_, p) => testPageHTML(t, '', p, pages, isKey)));
+    }).join('');
+    return group(false) + (settings.answer ? group(true) : '');
+  }
   function testHints() {
     const book = books.get(tf.book);
     const r = { range: book ? `전체: ${bookRangeText(book)} (Day당 ${bookPerDay(book)}개)` : '', count: '' };
@@ -1127,6 +1137,8 @@ const Vocas = (() => {
   }
   function runTest() {
     const r = makeTest(tf.book, tf.range, tf.count, tf.type);
+    const copies = /^\d+$/.test(String(tf.copies).trim()) ? parseInt(tf.copies, 10) : 0;
+    if (copies < 1 || copies > TEST_COPY_MAX) r.errors = (r.errors || []).concat(`부수는 1에서 ${TEST_COPY_MAX} 사이로 입력하세요.`);
     if (r.errors) {
       resetTest();
       showErrorBox('시험을 출제하지 못했습니다', tf.book, '출제 조건을 확인하세요.', r.errors);
@@ -1134,8 +1146,16 @@ const Vocas = (() => {
       rerender();
       return;
     }
-    testDoc = r.test; cache.test = '';
-    setStatus('test', `${testDoc.range} · ${testDoc.n}문항 · ${TYPE_NAMES[testDoc.type]} 출제 완료`);
+    // 부수만큼 따로 출제 (부마다 단어도 새로 뽑고 순서도 새로 섞음). 우연히 앞의 것과 똑같으면 다시 뽑음
+    const sets = [r.test], sig = t => t.items.map(it => `${it.q}\t${it.a}`).join('\n'), seen = new Set([sig(r.test)]);
+    while (sets.length < copies) {
+      let t = makeTest(tf.book, tf.range, tf.count, tf.type).test;
+      for (let k = 0; k < 50 && seen.has(sig(t)); k++) t = makeTest(tf.book, tf.range, tf.count, tf.type).test;
+      seen.add(sig(t)); sets.push(t);
+    }
+    if (copies > 1) sets.forEach((t, i) => { t.no = i + 1; });
+    testDoc = Object.assign({}, r.test, { sets }); cache.test = '';
+    setStatus('test', `${testDoc.range} · ${testDoc.n}문항 · ${TYPE_NAMES[testDoc.type]}${copies > 1 ? ` · 서로 다른 ${copies}부` : ''} 출제 완료`);
     rerender();
   }
   function resetTest() { testDoc = null; cache.test = ''; }
@@ -1523,7 +1543,7 @@ const Vocas = (() => {
   // 탭마다 미리보기 HTML (출제가 없으면 '')
   const PREVIEW = {
     memo: () => memo.cur && memo.db ? memo.cur.list.map(x => dayPagesHTML(x.day, x.built)).join('') : '',
-    test: () => testDoc ? testDocHTML(testDoc, '') : '',
+    test: () => testDoc ? testSetsHTML(testDoc.sets) : '',
     stu: () => stuDocs ? stuDocs.map(d => testDocHTML(d.test, d.name)).join('') : '',
     book: () => bookDoc ? bookPreviewHtml() : '',
   };
@@ -1624,6 +1644,8 @@ const Vocas = (() => {
           <span class="vc-hint" data-vc-hint="range">${esc(h.range)}</span>
           <label for="vc-tcount">문항 수</label><input type="number" id="vc-tcount" data-f="tCount" min="1" value="${esc(tf.count)}">
           <span class="vc-hint" data-vc-hint="count">${esc(h.count)}</span>
+          <label for="vc-tcopies">부수</label><input type="number" id="vc-tcopies" data-f="tCopies" min="1" max="${TEST_COPY_MAX}" value="${esc(tf.copies)}">
+          <span class="vc-hint">부마다 다른 시험지가 나옵니다. 인쇄 창의 매수는 1로 두세요.</span>
           <label>유형</label>${radios('vc-ttype', tf.type)}
         </div>
         <div class="vc-btns">
@@ -1828,7 +1850,7 @@ const Vocas = (() => {
       books = new Map(); loaded = false; loadP = null; storeOk = true;
       settings = Object.assign({}, DEFAULT_SETTINGS); slots = []; bookOrder = [];
       memo.book = ''; clearMemo(); memo.mode = 'day'; memo.range = '';
-      Object.assign(tf, { book: '', range: '', count: '50', type: 'ek' });
+      Object.assign(tf, { book: '', range: '', count: '50', copies: '1', type: 'ek' });
       Object.assign(bf, { book: '', type: 'ek', mode: 'split' });
       testDoc = null; stuDocs = null; bookDoc = null;
       Object.keys(cache).forEach(c => { cache[c] = ''; });
@@ -1860,7 +1882,7 @@ const Vocas = (() => {
       else if (a === 'memo-print') { if (memo.cur && cache.memo) printPaper(flatPages(cache.memo), `${memo.db.name}_${memo.cur.label}`); }
       else if (a === 'memo-print-all') printMemoAll();
       else if (a === 'test-make') runTest();
-      else if (a === 'test-print') { if (testDoc && cache.test) printPaper(flatPages(cache.test), `단어시험_${testDoc.book}_${testDoc.range}`); }
+      else if (a === 'test-print') { if (testDoc && cache.test) printPaper(flatPages(cache.test), `단어시험_${testDoc.book}_${testDoc.range}${testDoc.sets.length > 1 ? `_${testDoc.sets.length}부` : ''}`); }
       else if (a === 'stu-add') addSlot();
       else if (a === 'stu-toggle') toggleSlots();
       else if (a === 'stu-make') runStudents();
@@ -1879,6 +1901,7 @@ const Vocas = (() => {
       if (t.matches('[data-f="tRange"]')) { tf.range = t.value; updateTestHints(main); stale('test'); }
       else if (t.matches('[data-f="memoRange"]')) { memo.range = t.value; stale('memo'); }
       else if (t.matches('[data-f="tCount"]')) { tf.count = t.value; stale('test'); }
+      else if (t.matches('[data-f="tCopies"]')) { tf.copies = t.value; stale('test'); }
       else if (t.matches('[data-set]')) {
         settings[t.dataset.set] = t.value;
         saveSettings();
