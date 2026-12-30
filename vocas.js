@@ -1130,33 +1130,36 @@ const Vocas = (() => {
     r.count = `범위 안 단어 ${days.reduce((t, d) => t + map.get(d).length, 0)}개`;
     return r;
   }
-  // 문항 수 칸 채우기: 직접 입력한 수(없으면 50). 범위 안 단어가 그보다 적으면 그 단어 수
-  function fitCount(main) {
-    let n = parseInt(tf.want, 10);
+  // 문항 수 칸에 넣을 수: 직접 입력한 수(없으면 50). 범위 안 단어가 그보다 적으면 그 단어 수 (단어 시험·학생별 출제가 함께 씀)
+  function fitN(bookName, rangeText, want) {
+    let n = parseInt(want, 10);
     if (!(n >= 1)) n = TEST_N_DEFAULT;
-    const book = books.get(tf.book);
+    const book = books.get(bookName);
     if (book) {
-      const { days, errors } = parseRange(tf.range, book);
+      const { days, errors } = parseRange(rangeText, book);
       if (!errors.length && days.length) {
         const map = bookMap(book);
         n = Math.min(n, days.reduce((t, d) => t + map.get(d).length, 0));
       }
     }
-    tf.count = String(n);
+    return n;
+  }
+  function fitCount(main) {
+    tf.count = String(fitN(tf.book, tf.range, tf.want));
     const inp = $('[data-f="tCount"]', main);
     if (inp) inp.value = tf.count;
   }
-  // 문항 수 · 부수 칸: 누르면 숫자 전체가 선택돼 바로 새 숫자로 바뀜 · 비운 채 나가면 기본값으로
+  // 숫자 칸: 누르면 숫자 전체가 선택돼 바로 새 숫자로 바뀜 · 비운 채 나가면 onEmpty (기본값으로)
+  function hookNum(inp, onEmpty) {
+    if (!inp) return;
+    const all = () => { setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0); };
+    inp.addEventListener('focus', all);
+    inp.addEventListener('click', all);
+    inp.addEventListener('blur', () => { if (inp.value.trim() === '') onEmpty(inp); });
+  }
   function hookTestNums(main) {
-    const hook = (inp, onEmpty) => {
-      if (!inp) return;
-      const all = () => { setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0); };
-      inp.addEventListener('focus', all);
-      inp.addEventListener('click', all);
-      inp.addEventListener('blur', () => { if (inp.value.trim() === '') onEmpty(inp); });
-    };
-    hook($('[data-f="tCount"]', main), () => { tf.want = ''; fitCount(main); });
-    hook($('[data-f="tCopies"]', main), inp => { tf.copies = '1'; inp.value = tf.copies; });
+    hookNum($('[data-f="tCount"]', main), () => { tf.want = ''; fitCount(main); });
+    hookNum($('[data-f="tCopies"]', main), inp => { tf.copies = '1'; inp.value = tf.copies; });
   }
   function updateTestHints(main) {
     const h = testHints();
@@ -1280,6 +1283,23 @@ const Vocas = (() => {
       onDone($$(itemSel, list));
     });
   }
+  // 학생 한 명의 문항 수 맞추기 (s.want: 직접 입력한 수, '' = 기본값. 예전에 저장된 학생은 want 가 없어서 적혀 있던 수를 씀)
+  const slotWant = s => s.want === undefined ? (+s.n === TEST_N_DEFAULT ? '' : s.n) : s.want;
+  function fitSlot(s, inp) {
+    s.want = slotWant(s);
+    s.n = fitN(s.book, s.range, s.want);
+    if (inp) inp.value = s.n;
+  }
+  function hookSlotNums(main) {
+    let fixed = false;
+    $$('[data-vc-slots] [data-id]', main).forEach(el => {
+      const s = slots.find(x => x.id === el.dataset.id), inp = $('[data-k="n"]', el);
+      if (!s) return;
+      if (s.want === undefined && books.has(s.book)) { fitSlot(s, inp); fixed = true; }      // 예전에 저장된 학생: 처음 한 번 맞춤
+      hookNum(inp, () => { s.want = ''; fitSlot(s, inp); slotsChanged(); });
+    });
+    if (fixed) saveSlots();
+  }
   // 학생 목록 순서
   function hookSlotDrag(main) {
     const list = $('[data-vc-slots]', main);
@@ -1313,6 +1333,8 @@ const Vocas = (() => {
     const k = e.target.dataset.k;
     s[k] = k === 'on' ? e.target.checked : e.target.value;
     if (k === 'book') e.target.classList.toggle('missing', !!s.book && !books.has(s.book));
+    if (k === 'n') s.want = s.n;
+    else if (k === 'book' || k === 'range') fitSlot(s, $('[data-k="n"]', tr));
     slotsChanged();
     return true;
   }
@@ -1331,7 +1353,7 @@ const Vocas = (() => {
   }
   function addSlot() {
     const last = slots[slots.length - 1];
-    slots.push(newSlot(last ? { n: last.n, type: last.type } : null));   // 단어장은 '단어장 선택'으로 시작
+    slots.push(newSlot(last ? { n: slotWant(last) || TEST_N_DEFAULT, want: slotWant(last), type: last.type } : null));   // 단어장은 '단어장 선택'으로 시작
     slotsChanged();
     rerender();
     const inputs = $$('#main [data-vc-slots] input[data-k="name"]');
@@ -1379,7 +1401,7 @@ const Vocas = (() => {
       const list = Array.isArray(data) ? data : data.slots;
       if (!Array.isArray(list)) throw new Error('학생 목록 파일이 아닙니다.');
       if (slots.length && !await confirmDlg('지금 학생 목록을 가져온 목록으로 바꿀까요?', '바꾸기')) return;
-      slots = list.map(s => newSlot({ on: !!s.on, name: String(s.name || ''), book: String(s.book || ''), range: String(s.range || ''), n: s.n || 50, type: TYPE_NAMES[s.type] ? s.type : 'ek' }));
+      slots = list.map(s => newSlot({ on: !!s.on, name: String(s.name || ''), book: String(s.book || ''), range: String(s.range || ''), n: s.n || 50, want: s.want, type: TYPE_NAMES[s.type] ? s.type : 'ek' }));
       slotsChanged();
       setStatus('stu', `학생 ${slots.length}명을 가져왔습니다.`);
       rerender();
@@ -1842,7 +1864,7 @@ const Vocas = (() => {
         if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-vc-drop]')) { e.preventDefault(); $('[data-vc-file]', main).click(); }
       };
       if (tab === 'test') hookTestNums(main);
-      if (tab === 'stu') hookSlotDrag(main);
+      if (tab === 'stu') { hookSlotDrag(main); hookSlotNums(main); }
       if (tab === 'lib') hookBookDrag(main);
       paint(main);
       if (!ro && window.ResizeObserver) ro = new ResizeObserver(() => scale());
