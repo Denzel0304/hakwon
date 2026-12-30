@@ -42,6 +42,7 @@ const Vocas = (() => {
   const TEST_ROWS = 25;              // 좌우 각 25줄
   const TEST_ROW_H = (PAGE_CONTENT_H - HEAD_H - 3 - 8 - 3 - 6.5 - 4) / TEST_ROWS;
   const TEST_FONT_PT = 12;
+  const TEST_N_DEFAULT = 50;         // 단어 시험: 문항 수 기본값 (범위 안 단어가 이보다 적으면 그 수)
   const TEST_COPY_MAX = 50;          // 단어 시험: 한 번에 만들 수 있는 최대 부수 (부마다 다른 시험지)
   const TEST_COL_NO = 8;             // 번호 칸(mm). 문제·답 칸은 단어장 전체 글자 길이로 자동 계산 (testWidths)
   const TEST_Q_ROOM = 3;             // 시험지: 가장 긴 문제 글자 뒤에 둘 여유(mm), 나머지는 답 칸
@@ -114,7 +115,7 @@ const Vocas = (() => {
   let books = new Map();
   let loaded = false, loadP = null, storeOk = true, loadErr = false;
   const memo = { book: '', db: null, day: '', cur: null, mode: 'day', range: '' };   // mode: day(Day 하나) | range(범위)
-  const tf = { book: '', range: '', count: '50', copies: '1', type: 'ek' };
+  const tf = { book: '', range: '', count: '50', want: '', copies: '1', type: 'ek' };   // want: 직접 입력한 문항 수 ('' = 기본값)
   let testDoc = null;
   let stuDocs = null;
   const bf = { book: '', type: 'ek', mode: 'split' };
@@ -1129,6 +1130,34 @@ const Vocas = (() => {
     r.count = `범위 안 단어 ${days.reduce((t, d) => t + map.get(d).length, 0)}개`;
     return r;
   }
+  // 문항 수 칸 채우기: 직접 입력한 수(없으면 50). 범위 안 단어가 그보다 적으면 그 단어 수
+  function fitCount(main) {
+    let n = parseInt(tf.want, 10);
+    if (!(n >= 1)) n = TEST_N_DEFAULT;
+    const book = books.get(tf.book);
+    if (book) {
+      const { days, errors } = parseRange(tf.range, book);
+      if (!errors.length && days.length) {
+        const map = bookMap(book);
+        n = Math.min(n, days.reduce((t, d) => t + map.get(d).length, 0));
+      }
+    }
+    tf.count = String(n);
+    const inp = $('[data-f="tCount"]', main);
+    if (inp) inp.value = tf.count;
+  }
+  // 문항 수 · 부수 칸: 누르면 숫자 전체가 선택돼 바로 새 숫자로 바뀜 · 비운 채 나가면 기본값으로
+  function hookTestNums(main) {
+    const hook = (inp, onEmpty) => {
+      if (!inp) return;
+      const all = () => { setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0); };
+      inp.addEventListener('focus', all);
+      inp.addEventListener('click', all);
+      inp.addEventListener('blur', () => { if (inp.value.trim() === '') onEmpty(inp); });
+    };
+    hook($('[data-f="tCount"]', main), () => { tf.want = ''; fitCount(main); });
+    hook($('[data-f="tCopies"]', main), inp => { tf.copies = '1'; inp.value = tf.copies; });
+  }
   function updateTestHints(main) {
     const h = testHints();
     const a = $('[data-vc-hint="range"]', main), b = $('[data-vc-hint="count"]', main);
@@ -1812,6 +1841,7 @@ const Vocas = (() => {
       main.onkeydown = (e) => {
         if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-vc-drop]')) { e.preventDefault(); $('[data-vc-file]', main).click(); }
       };
+      if (tab === 'test') hookTestNums(main);
       if (tab === 'stu') hookSlotDrag(main);
       if (tab === 'lib') hookBookDrag(main);
       paint(main);
@@ -1850,7 +1880,7 @@ const Vocas = (() => {
       books = new Map(); loaded = false; loadP = null; storeOk = true;
       settings = Object.assign({}, DEFAULT_SETTINGS); slots = []; bookOrder = [];
       memo.book = ''; clearMemo(); memo.mode = 'day'; memo.range = '';
-      Object.assign(tf, { book: '', range: '', count: '50', copies: '1', type: 'ek' });
+      Object.assign(tf, { book: '', range: '', count: '50', want: '', copies: '1', type: 'ek' });
       Object.assign(bf, { book: '', type: 'ek', mode: 'split' });
       testDoc = null; stuDocs = null; bookDoc = null;
       Object.keys(cache).forEach(c => { cache[c] = ''; });
@@ -1898,9 +1928,9 @@ const Vocas = (() => {
     onInput(e, main) {
       const t = e.target;
       if (onSlotInput(e)) return;
-      if (t.matches('[data-f="tRange"]')) { tf.range = t.value; updateTestHints(main); stale('test'); }
+      if (t.matches('[data-f="tRange"]')) { tf.range = t.value; fitCount(main); updateTestHints(main); stale('test'); }
       else if (t.matches('[data-f="memoRange"]')) { memo.range = t.value; stale('memo'); }
-      else if (t.matches('[data-f="tCount"]')) { tf.count = t.value; stale('test'); }
+      else if (t.matches('[data-f="tCount"]')) { tf.count = tf.want = t.value; stale('test'); }
       else if (t.matches('[data-f="tCopies"]')) { tf.copies = t.value; stale('test'); }
       else if (t.matches('[data-set]')) {
         settings[t.dataset.set] = t.value;
@@ -1918,7 +1948,7 @@ const Vocas = (() => {
       if (t.matches('[data-f="memoBook"]')) { selectMemoBook(t.value); rerender(); }
       else if (t.matches('[data-f="memoDay"]')) { memo.day = t.value; stale('memo'); }
       else if (t.matches('[name="vc-mmode"]')) { if (t.checked) { memo.mode = t.value; stale('memo'); rerender(); } }
-      else if (t.matches('[data-f="tBook"]')) { tf.book = t.value; stale('test'); rerender(); }   // 출제 버튼 켜기/끄기와 안내 문구를 함께 갱신
+      else if (t.matches('[data-f="tBook"]')) { tf.book = t.value; fitCount(main); stale('test'); rerender(); }   // 출제 버튼 켜기/끄기와 안내 문구를 함께 갱신
       else if (t.matches('[name="vc-ttype"]')) { if (t.checked) { tf.type = t.value; stale('test'); } }
       else if (t.matches('[data-f="bBook"]')) { bf.book = t.value; resetBook(); setStatus('book', ''); rerender(); }
       else if (t.matches('[name="vc-btype"]')) { if (t.checked) { bf.type = t.value; stale('book'); } }
